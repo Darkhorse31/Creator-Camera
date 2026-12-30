@@ -32,6 +32,12 @@ Set your phone on a tripod, frame the shot on your PC and start recording from y
 
 The Android signing certificate for v0.6.0 has SHA-256 fingerprint `8adb10b6540ad21704dec792b07e9bb20219b63ce2f6fbc9aff57356c5780ad8`.
 
+## Android recording workspace
+
+![Creator Camera in landscape with Videos, Tools and Clips expanded around the camera preview](docs/screenshots/android-studio.png)
+
+*Captured on the Android emulator during v0.6.0 testing. The viewfinder shows the emulator camera test pattern.*
+
 ## Start a project
 
 1. Install the APK on Android 11 or later and grant camera access. Grant microphone access for recorded audio.
