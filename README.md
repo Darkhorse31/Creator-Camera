@@ -1,5 +1,7 @@
 # Creator Camera
 
+[Download Android and Windows builds](https://github.com/Darkhorse31/videocameraapp/releases/latest) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
 Creator Camera is a native Kotlin video camera for solo creators. It uses the default rear camera and records a landscape 16:9 clip to `Movies/Creator Camera`.
 
 ## Build and install
@@ -10,7 +12,7 @@ Install the debug APK on an Android 11 or later device and grant camera and micr
 
 ## Windows monitor
 
-1. Enable Personal Hotspot on the OnePlus and join that network from Windows. Open the viewer and click **Phone hotspot** to fill the Wi-Fi gateway address. This uses the local network and requires no external router. Alternatively, join both devices to the same non-isolated Wi-Fi network and skip the hotspot button.
+1. Enable Personal Hotspot on the Android phone and join that network from Windows. Open the viewer and click **Phone hotspot** to fill the Wi-Fi gateway address. This uses the local network and requires no external router. Alternatively, join both devices to the same non-isolated Wi-Fi network and skip the hotspot button.
 2. On the phone, tap **PC monitor**. If prompted on hotspot, choose the IP matching the Windows gateway. Confirm the displayed IPv4 address in the Windows 10 or 11 viewer, correcting it manually if needed. Select **Connect**. Keep Creator Camera open in landscape.
 3. Compare the pairing codes. Tap **Allow** on the phone only when they match. You can now frame your shot before pressing **Record** on the phone. The PC shows **REC** and elapsed time after recording starts.
 4. Press **F11** for full screen or **Esc** to leave it. **Mirror** flips the monitor image only. Tap **PC live · Stop** on the phone to turn off sharing. Closing the PC viewer leaves the phone available to approve another connection.
@@ -22,7 +24,7 @@ The PC receives a reduced-size JPEG preview up to 800 pixels wide, camera status
 To compile the Windows viewer on a PC with .NET Framework 4.8, run this command in Command Prompt from the project root.
 
 ```bat
-%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:winexe /win32icon:icons\I-Studio.ico /optimize+ /r:System.Drawing.dll /r:System.Windows.Forms.dll /out:CreatorMonitor.exe windows\CreatorMonitor.cs
+%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:winexe /resource:LICENSE,LICENSE /resource:THIRD_PARTY_NOTICES.md,THIRD_PARTY_NOTICES.md /win32icon:icons\I-Studio.ico /optimize+ /r:System.Drawing.dll /r:System.Windows.Forms.dll /out:CreatorMonitor.exe windows\CreatorMonitor.cs
 ```
 
 ## Capture controls
@@ -37,6 +39,10 @@ For a tripod shot, start with a chest-up frame in soft light and several feet be
 
 The blur runs locally. A low-resolution frame supplies an ML Kit person mask, and OpenGL ES uses the mask to keep the subject sharp and reduce foreground color spill into the background blur. The same processing pipeline supplies the preview and the encoder.
 
-## OnePlus 12R acceptance check
+## Camera acceptance check
 
 Film the same framing and lighting with the stock camera, Creator Camera in Clean, and Creator Camera in Bokeh. Watch head turns, hair, glasses, hand gestures, and objects held toward the lens at full size in Premiere. Then record a 20-minute bokeh take. Check that the clip saves, that audio stays in sync at both ends, and that sustained use does not cause unacceptable frame drops or heat. Check the microphone routing with each accessory you intend to use.
+
+## Publishing a version
+
+Increment versionName and versionCode, test the build and commit the changes on main. Place the signed CreatorCamera-vX.Y.Z.apk and CreatorMonitor-vX.Y.Z.exe in a separate directory. Run `tools/publish.sh /absolute/build/directory "Release notes"` with GitHub CLI authenticated. This pushes main, creates a version draft and sends only the packages, notices, checksums and publication workflow to a separate builds/vX.Y.Z branch. GitHub Actions verifies the checksums and publishes the draft. Keep signing keys outside Git. Ordinary source pushes do not publish builds.

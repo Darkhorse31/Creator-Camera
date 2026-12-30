@@ -11,8 +11,8 @@ android {
         applicationId = "com.creatorcamera"
         minSdk = 30
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = 5
+        versionName = "0.3.2"
     }
 
     compileOptions {
@@ -37,3 +37,11 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
 }
+
+// Include the same legal notices in installed APKs and release archives.
+val copyNotices by tasks.registering(Sync::class) {
+    from(rootDir) { include("LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/*.txt") }
+    into(layout.buildDirectory.dir("generated/creatorNotices"))
+}
+android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/creatorNotices"))
+tasks.named("preBuild") { dependsOn(copyNotices) }
