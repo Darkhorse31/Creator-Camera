@@ -17,6 +17,7 @@ import java.io.DataInputStream
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.NetworkInterface
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -44,12 +45,41 @@ internal class TripodMonitor(
         val connectivity = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val network = connectivity.activeNetwork
         val wifi = connectivity.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-        val address = connectivity.getLinkProperties(network)?.linkAddresses
-            ?.map { it.address }?.filterIsInstance<Inet4Address>()?.firstOrNull()
-        if (address == null || wifi != true) {
-            onChange("Connect to Wi-Fi first")
-            return
+        // Tethering interfaces need not be the default network (often cellular).
+        val choices = linkedMapOf<Inet4Address, String>()
+        if (wifi == true) {
+            connectivity.getLinkProperties(network)?.linkAddresses?.forEach {
+                val ip = it.address as? Inet4Address
+                if (ip != null && ip.isSiteLocalAddress) choices[ip] = "Wi-Fi"
+            }
         }
+        try {
+            NetworkInterface.getNetworkInterfaces()?.toList()?.forEach { nic ->
+                if (isWifiInterface(nic.name) && nic.isUp && !nic.isLoopback) {
+                    nic.inetAddresses.toList().filterIsInstance<Inet4Address>()
+                        .filter { it.isSiteLocalAddress }
+                        .forEach { choices.putIfAbsent(it, nic.name) }
+                }
+            }
+        } catch (_: java.net.SocketException) {
+            // The default Wi-Fi address may still be available.
+        }
+        val ips = choices.keys.toList()
+        when (ips.size) {
+            0 -> onChange("Enable hotspot or join Wi-Fi first")
+            1 -> listen(ips.first())
+            else -> {
+                onChange("Choose IP")
+                dialog = AlertDialog.Builder(activity)
+                    .setTitle("Choose the IP matching your PC’s Wi-Fi gateway for hotspot")
+                    .setItems(ips.map { "${choices[it]}   ·   ${it.hostAddress}" }.toTypedArray()) { _, i -> listen(ips[i]) }
+                    .setOnCancelListener { onChange("Monitor cancelled") }
+                    .show()
+            }
+        }
+    }
+
+    private fun listen(address: Inet4Address) {
         onChange("Starting…")
         worker = Thread({
             try {

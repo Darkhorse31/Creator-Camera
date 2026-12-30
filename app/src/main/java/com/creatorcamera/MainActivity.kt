@@ -120,6 +120,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var focusStatus: TextView
     private var monitor: TripodMonitor? = null
     private var faceRegion: MeteringRectangle? = null
+    private var tappedPoint: Pair<Float, Float>? = null
     private var manualUntil = 0L
     private var lastSeen = 0L
     private var recordingStarted = false
@@ -212,6 +213,7 @@ class MainActivity : ComponentActivity() {
             setOnTouchListener { view, event ->
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
                     view.performClick()
+                    tappedPoint = event.x to event.y
                     focusAt(event.x, event.y, focusLocked)
                 }
                 true
@@ -243,6 +245,9 @@ class MainActivity : ComponentActivity() {
         modeButton = button("") { bind(!bokeh) }
         recordButton = button("Record") { recordAction() }
         clipButton = button("Last clip") { openClip() }
+        monitorButton.icon(R.drawable.ic_monitor)
+        modeButton.icon(R.drawable.ic_blur)
+        clipButton.icon(R.drawable.ic_clip)
         rail.addView(modeButton, railParams())
         rail.addView(recordButton, railParams())
         rail.addView(clipButton, railParams())
@@ -252,8 +257,10 @@ class MainActivity : ComponentActivity() {
 
         val controls = row(Gravity.CENTER_VERTICAL)
         focusButton = button("Focus") {
-            focusAt(preview.width / 2f, preview.height / 2f, !focusLocked)
+            val tap = tappedPoint?.takeIf { SystemClock.elapsedRealtime() < manualUntil }
+            focusAt(tap?.first ?: (preview.width / 2f), tap?.second ?: (preview.height / 2f), !focusLocked)
         }
+        focusButton.icon(R.drawable.ic_focus)
         lockButton = button("Lock AE/WB") { toggleLookLock() }
         gridButton = button(if (guides.grid) "Grid on" else "Grid off") {
             guides.grid = !guides.grid
@@ -339,10 +346,14 @@ class MainActivity : ComponentActivity() {
                 countdown != null -> "Countdown ${countdownNumber.text}"
                 else -> "Preview"
             }
-            val mode = if (bokeh && maskReady && processor?.compare == false) "Bokeh" else "Clean"
+            val mode = when {
+                !bokeh || blur == 0 || processor?.compare == true -> "Clean"
+                maskReady -> "Bokeh $blur"
+                else -> "Clean · looking for person"
+            }
             "$state   |   ${focusStatus.text}   |   $mode   |   ${format.text}   |   ${audioLabel.text}"
         }) { message ->
-            if (message == "Monitor unavailable" || message == "Connect to Wi-Fi first") {
+            if (message == "Monitor unavailable" || message == "Enable hotspot or join Wi-Fi first" || message == "Monitor cancelled") {
                 stopMonitor()
                 displayStatus.text = message
             } else {
@@ -397,6 +408,7 @@ class MainActivity : ComponentActivity() {
         camera = null
         val previous = listOfNotNull(finder, video)
         if (previous.isNotEmpty()) source.unbind(*previous.toTypedArray())
+        tappedPoint = null
         manualUntil = 0L
         faceRegion = null
         focusStatus.text = "Auto focus"
@@ -547,11 +559,11 @@ class MainActivity : ComponentActivity() {
         if (focusLocked || now < manualUntil || lookChangePending) return
         if (region != null) lastSeen = now
         val old = faceRegion?.rect
-        if (region == null && (old == null || now - lastSeen < 1200)) return
+        if (region == null && (old == null || now - lastSeen < 750)) return
         if (region != null && old != null) {
             val current = region.rect
-            if (kotlin.math.abs(old.centerX() - current.centerX()) < old.width() / 4 &&
-                kotlin.math.abs(old.centerY() - current.centerY()) < old.height() / 4 &&
+            if (kotlin.math.abs(old.centerX() - current.centerX()) < old.width() / 6 &&
+                kotlin.math.abs(old.centerY() - current.centerY()) < old.height() / 6 &&
                 kotlin.math.abs(old.width() - current.width()) < old.width() / 3) return
         }
         faceRegion = region
@@ -829,7 +841,7 @@ class MainActivity : ComponentActivity() {
     private fun updateControls() {
         val adjustable = ready && recording == null && countdown == null && !finishing
         val cameraBlur = processor != null && bokeh
-        modeButton.text = if (cameraBlur) "Bokeh" else "Clean"
+        modeButton.text = if (cameraBlur) "Bokeh ON" else "Bokeh OFF"
         modeButton.isEnabled = adjustable
         modeButton.background = tile(if (cameraBlur) SELECTED else PANEL)
         format.isEnabled = adjustable && !bokeh && supports4K
@@ -853,9 +865,10 @@ class MainActivity : ComponentActivity() {
         }
         recordButton.background = tile(if (recording != null) RED else ACCENT)
         recordButton.setTextColor(if (recording != null) Color.WHITE else BACKGROUND)
+        recordButton.icon(if (recording == null) R.drawable.ic_record else R.drawable.ic_stop)
         recordButton.isEnabled = !has(Manifest.permission.CAMERA) ||
             (!finishing && (recording != null || countdown != null || previewRetry || (ready && !lookChangePending)))
-        focusButton.text = if (focusLocked) "Focus locked" else "Lock focus"
+        focusButton.text = if (focusLocked) "Unlock" else "Lock focus"
         lockButton.text = if (lookLocked) "Look locked" else when {
             aeLockSupported && awbLockSupported -> "Lock AE/WB"
             aeLockSupported -> "Lock AE"
@@ -863,7 +876,7 @@ class MainActivity : ComponentActivity() {
             else -> "AE/WB"
         }
         timerButton.text = if (timerSeconds == 0) "Timer off" else "Timer ${timerSeconds}s"
-        focusButton.isEnabled = adjustable
+        focusButton.isEnabled = ready && countdown == null && !finishing && !lookChangePending
         lockButton.isEnabled = adjustable && !lookChangePending && (aeLockSupported || awbLockSupported)
         timerButton.isEnabled = adjustable
         clipButton.isEnabled = lastClip != null && countdown == null && recording == null && !finishing
@@ -940,6 +953,13 @@ class MainActivity : ComponentActivity() {
         setOnClickListener { click() }
     }
 
+    private fun TextView.icon(resource: Int) {
+        val glyph = getDrawable(resource)?.mutate() ?: return
+        glyph.setTint(currentTextColor)
+        compoundDrawablePadding = dp(3)
+        setCompoundDrawablesRelativeWithIntrinsicBounds(glyph, null, null, null)
+    }
+
     private fun railParams() = LinearLayout.LayoutParams(-1, dp(44)).apply {
         topMargin = dp(3)
         bottomMargin = dp(3)
@@ -1000,6 +1020,6 @@ class MainActivity : ComponentActivity() {
         private const val ACCENT = 0xFFF0CA91.toInt()
         private const val RED = 0xFFBA363F.toInt()
         private const val MASK_READY = "Bokeh tracking"
-        private const val MASK_WAIT = "Waiting for bokeh tracking…"
+        private const val MASK_WAIT = "Clean · move closer for bokeh"
     }
 }

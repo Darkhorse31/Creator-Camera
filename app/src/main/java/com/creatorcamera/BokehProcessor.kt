@@ -222,8 +222,8 @@ internal class BokehProcessor(
 
         val amount = strength
         val now = SystemClock.elapsedRealtime()
-        if (amount > 0 && !pendingMask && now - lastInference >= 85) runInference(input, now)
-        val hasMask = input.mask != 0 && now - maskAt <= 350
+        if (amount > 0 && !pendingMask && now - lastInference >= 65) runInference(input, now)
+        val hasMask = input.mask != 0 && now - maskAt <= 230
         publishMaskState(amount > 0 && hasMask)
         val blur = !compare && amount > 0 && hasMask
         if (blur) drawBlur(input, amount)
@@ -273,18 +273,18 @@ internal class BokehProcessor(
         horizontal.begin(identity)
         horizontal.bind("image", frame.id, 0)
         horizontal.bind("subject", input.mask, 1)
-        horizontal.step((2f + amount * 10f) / input.width, 0f)
+        horizontal.step((1.2f + amount * 4.8f) / input.width, 0f)
         horizontal.draw()
         input.blurOut!!.focus()
         vertical.begin(identity)
         vertical.bind("image", input.blurIn!!.id, 0)
-        vertical.step(0f, (2f + amount * 10f) / input.height)
+        vertical.step(0f, (1.2f + amount * 4.8f) / input.height)
         vertical.draw()
     }
 
     private fun runInference(input: Input, now: Long) {
         if (input.analysis == null) {
-            val scale = 192f / max(input.width, input.height)
+            val scale = 320f / max(input.width, input.height)
             input.analysis = Target(max(1, (input.width * scale).toInt()), max(1, (input.height * scale).toInt()))
         }
         val target = input.analysis!!
@@ -332,7 +332,7 @@ internal class BokehProcessor(
                         maskPixels.put((value.coerceIn(0f, 1f) * 255).toInt().toByte())
                     }
                 }
-                if (foregroundPixels < w * h / 100) {
+                if (foregroundPixels < w * h / 150) {
                     maskAt = -1000L
                     return@guard
                 }
@@ -479,12 +479,12 @@ private const val HORIZONTAL = """
     varying vec2 uv;
     void main() {
         vec4 sum = vec4(0.0);
-        for (int i = -4; i <= 4; i++) {
+        for (int i = -7; i <= 7; i++) {
             vec2 p = uv + float(i) * offset;
-            float weight = (1.0 - smoothstep(0.12, 0.58, texture2D(subject, p).r)) * (5.0 - abs(float(i)));
+            float weight = (1.0 - smoothstep(0.12, 0.58, texture2D(subject, p).r)) * (8.0 - abs(float(i)));
             sum += vec4(texture2D(image, p).rgb, 1.0) * weight;
         }
-        gl_FragColor = sum / 25.0;
+        gl_FragColor = sum / 64.0;
     }
 """
 private const val VERTICAL = """
@@ -494,10 +494,10 @@ private const val VERTICAL = """
     varying vec2 uv;
     void main() {
         vec4 sum = vec4(0.0);
-        for (int i = -4; i <= 4; i++) {
-            sum += texture2D(image, uv + float(i) * offset) * (5.0 - abs(float(i)));
+        for (int i = -7; i <= 7; i++) {
+            sum += texture2D(image, uv + float(i) * offset) * (8.0 - abs(float(i)));
         }
-        gl_FragColor = sum / 25.0;
+        gl_FragColor = sum / 64.0;
     }
 """
 private const val COMPOSITE = """
@@ -509,7 +509,7 @@ private const val COMPOSITE = """
     void main() {
         vec3 sharp = texture2D(image, uv).rgb;
         vec4 background = texture2D(soft, uv);
-        float foreground = smoothstep(0.18, 0.72, texture2D(subject, uv).r);
+        float foreground = smoothstep(0.12, 0.60, texture2D(subject, uv).r);
         float blend = (1.0 - foreground) * smoothstep(0.04, 0.26, background.a);
         gl_FragColor = vec4(mix(sharp, background.rgb / max(background.a, 0.001), blend), 1.0);
     }

@@ -3,6 +3,7 @@ using System.Drawing;
 using System.IO;
 using System.Net;
 using System.Net.Security;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
@@ -69,6 +70,7 @@ internal static class MonitorProtocol
 internal sealed class CreatorMonitor : Form
 {
     private readonly TextBox address = new TextBox();
+    private readonly Button hotspot = new Button();
     private readonly Button connect = new Button();
     private readonly PictureBox preview = new PictureBox();
     private readonly Label status = new Label();
@@ -89,13 +91,15 @@ internal sealed class CreatorMonitor : Form
 
     private CreatorMonitor()
     {
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Text = "Creator Camera  /  Wi-Fi monitor";
         Font = new Font("Segoe UI", 11);
         BackColor = Color.FromArgb(19, 22, 25);
         ForeColor = Color.WhiteSmoke;
-        MinimumSize = new Size(810, 440);
+        MinimumSize = new Size(860, 440);
         ClientSize = new Size(1080, 680);
         StartPosition = FormStartPosition.CenterScreen;
+        AutoScaleDimensions = new SizeF(96f, 96f);
         AutoScaleMode = AutoScaleMode.Dpi;
         KeyPreview = true;
         controls.Dock = DockStyle.Top;
@@ -118,7 +122,11 @@ internal sealed class CreatorMonitor : Form
         mirror.Margin = new Padding(22, 8, 18, 0);
         var full = new Button { Text = "Full screen  F11", Width = 158, Height = 36, FlatStyle = FlatStyle.Flat };
         full.Click += delegate { ToggleFullScreen(); };
-        controls.Controls.AddRange(new Control[] { title, address, connect, mirror, full });
+        hotspot.Text = "Phone hotspot";
+        hotspot.Size = new Size(142, 36);
+        hotspot.FlatStyle = FlatStyle.Flat;
+        hotspot.Click += delegate { SuggestGateway(); };
+        controls.Controls.AddRange(new Control[] { hotspot, title, address, connect, mirror, full });
         status.Dock = DockStyle.Bottom;
         status.Height = 52;
         status.TextAlign = ContentAlignment.MiddleCenter;
@@ -129,7 +137,7 @@ internal sealed class CreatorMonitor : Form
         preview.BackColor = Color.Black;
         hint.Dock = DockStyle.Fill;
         hint.TextAlign = ContentAlignment.MiddleCenter;
-        hint.Text = "Connect both devices to the same Wi-Fi.\r\nTap PC monitor on the phone, then enter its IP address above.";
+        hint.Text = "Join the phone’s hotspot on this PC and click Phone hotspot.\r\nTap PC monitor in Creator Camera and check the IP above, then click Connect.\r\nOn shared Wi-Fi, enter the phone’s displayed IP manually.";
         hint.Font = new Font("Segoe UI", 14);
         preview.Controls.Add(hint);
         Controls.Add(preview);
@@ -139,6 +147,29 @@ internal sealed class CreatorMonitor : Form
             if (e.KeyCode == Keys.F11 || (fullScreen && e.KeyCode == Keys.Escape)) ToggleFullScreen();
         };
         FormClosed += delegate { Disconnect("Disconnected"); };
+    }
+
+    private void SuggestGateway()
+    {
+        address.Clear();
+        try
+        {
+            foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (adapter.OperationalStatus != OperationalStatus.Up ||
+                    adapter.NetworkInterfaceType != NetworkInterfaceType.Wireless80211) continue;
+                foreach (var entry in adapter.GetIPProperties().GatewayAddresses)
+                {
+                    var ip = entry.Address;
+                    if (ip.AddressFamily != AddressFamily.InterNetwork || ip.Equals(IPAddress.Any)) continue;
+                    address.Text = ip.ToString();
+                    hint.Text = "Wi-Fi gateway    " + ip + "\r\nTap PC monitor on your phone. Select this IP if prompted.\r\nIf it differs, type the IP displayed on the phone. Then click Connect.";
+                    return;
+                }
+            }
+        }
+        catch (NetworkInformationException) { }
+        hint.Text = "No Wi-Fi gateway found. Join the phone’s hotspot and try again,\r\nor type the address shown by PC monitor on your phone.";
     }
 
     private void ToggleFullScreen()
@@ -163,7 +194,7 @@ internal sealed class CreatorMonitor : Form
         hint.Visible = true;
         status.Text = "Disconnected";
         status.ForeColor = Color.FromArgb(245, 199, 134);
-        address.Enabled = true;
+        hotspot.Enabled = address.Enabled = true;
         connect.Text = "Connect";
     }
 
@@ -179,7 +210,7 @@ internal sealed class CreatorMonitor : Form
         var client = new TcpClient();
         active = client;
         connect.Text = "Disconnect";
-        address.Enabled = false;
+        hotspot.Enabled = address.Enabled = false;
         hint.Text = "Connecting to " + ip + "…";
         status.Text = "Connecting";
         new Thread(() => Receive(client, ip)) { IsBackground = true }.Start();
@@ -214,13 +245,23 @@ internal sealed class CreatorMonitor : Form
                     status.ForeColor = info.StartsWith("REC ") ? Color.Salmon : Color.WhiteSmoke;
                 }));
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            var cause = exception.GetBaseException();
+            string reason;
+            if (exception is AuthenticationException)
+                reason = "TLS pairing failed. Check device clocks and update both apps.";
+            else if (cause is TimeoutException || cause is SocketException)
+                reason = "Phone unreachable or timed out. Check the hotspot and IP. Tap PC monitor on the phone.";
+            else if (cause is EndOfStreamException)
+                reason = "Phone closed the stream. Check pairing approval and keep the camera open.";
+            else
+                reason = "Preview interrupted. Reopen PC monitor and reconnect.";
             try
             {
                 BeginInvoke((Action)delegate {
                     if (active == client)
-                        Disconnect("Connection ended. Check Wi-Fi, the phone address and pairing approval.\r\nKeep Creator Camera open and press Connect to retry.");
+                        Disconnect(reason + "\r\n" + ip + ":49531   ·   " + cause.Message);
                 });
             }
             catch (InvalidOperationException) { }

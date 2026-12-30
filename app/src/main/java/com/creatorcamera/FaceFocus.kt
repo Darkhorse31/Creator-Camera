@@ -39,7 +39,7 @@ internal class FaceFocus(
 
     override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
         val now = SystemClock.elapsedRealtime()
-        if (now - lastReport < 350) return
+        if (now - lastReport < 180) return
         lastReport = now
         val face = result.get(CaptureResult.STATISTICS_FACES)?.maxByOrNull {
             it.bounds.width() * it.bounds.height()
