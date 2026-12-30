@@ -13,7 +13,7 @@ cp "${1:?Pass the absolute build directory}/$apk" "$1/$exe" "$dest/"
 unzip -p "$dest/$apk" assets/LICENSE | cmp - LICENSE
 cp -r LICENSE THIRD_PARTY_NOTICES.md licenses "$dest/"
 mkdir -p "$dest/.github/workflows"
-cp tools/publish.yml "$dest/.github/workflows/"
+cp .github/workflows/publish.yml "$dest/.github/workflows/"
 url=$(git remote get-url origin)
 (
   cd "$dest"
