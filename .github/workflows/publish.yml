@@ -1,0 +1,45 @@
+name: Publish verified builds
+on:
+  push:
+    branches: ['builds/v*']
+permissions:
+  contents: read
+jobs:
+  windows-smoke-test:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise Connect on the packaged .NET Framework viewer
+        shell: powershell
+        run: |
+          $version = $env:GITHUB_REF_NAME -replace '^builds/', ''
+          $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          $testSource = Join-Path $env:GITHUB_WORKSPACE "tests\monitor\ConnectButtonTest.cs"
+          & $compiler /nologo /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:ConnectButtonTest.exe $testSource
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\ConnectButtonTest.exe "CreatorMonitor-$version.exe"
+          exit $LASTEXITCODE
+
+  release:
+    needs: windows-smoke-test
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Attach packages to the version draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version=${GITHUB_REF_NAME#builds/}
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha256sum -c SHA256SUMS.txt
+          test "$(gh release view "$version" --json isDraft --jq .isDraft)" = true
+          gh release upload "$version" "CreatorCamera-$version.apk" "CreatorCamera-$version.zip" "CreatorMonitor-Windows-$version.zip" "CreatorMonitor-$version.exe" SHA256SUMS.txt
+          gh release edit "$version" --draft=false --latest
