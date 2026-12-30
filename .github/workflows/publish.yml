@@ -19,6 +19,4 @@ jobs:
           version=${GITHUB_REF_NAME#builds/}
           [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           sha256sum -c SHA256SUMS.txt
-          test "$(gh release view "$version" --json isDraft --jq .isDraft)" = true
-          gh release upload "$version" "CreatorCamera-12R-$version.apk" "CreatorCamera-12R-$version.zip" "CreatorMonitor-Windows-$version.zip" "CreatorMonitor-$version.exe" SHA256SUMS.txt
-          gh release edit "$version" --draft=false --latest
+          gh release upload "$version" "CreatorCamera-$version.apk" "CreatorCamera-$version.zip" SHA256SUMS.txt --clobber
