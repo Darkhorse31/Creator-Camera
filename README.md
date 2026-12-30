@@ -12,7 +12,7 @@ Record on Android, frame and control the camera from Windows, and copy a project
 
 1. Install the APK on Android 11 or later and grant camera access. Grant microphone access for recorded audio.
 2. Tap **Create project** in the landscape viewfinder. Name the project and use the red shutter to record as many takes as needed.
-3. Open **Clips** to review recent takes. Tap the clip count for the full list. **Hide tools** and **Hide clips** make more room for the viewfinder.
+3. Open **Clips** to review recent takes. Tap the clip count for the full list. **Tools** and **Clips** each open one collapsible tray. Tap the active button again to return to the larger viewfinder.
 4. Tap the project name to switch between shoots. Recordings saved before project support are available in **Previous takes**. New recordings are grouped in project folders under `Movies/Creator Camera`.
 
 ## Windows monitor
@@ -22,7 +22,7 @@ Record on Android, frame and control the camera from Windows, and copy a project
 3. Compare the pairing codes. Tap **Allow** on the phone only when they match. You can now frame your shot before pressing **Record** on the phone. The PC shows **REC** and elapsed time after recording starts.
 4. Press **F11** for full screen or **Esc** to leave it. **Mirror** flips the monitor image only. Tap **PC live · Stop** on the phone to turn off sharing. Closing the PC viewer leaves the phone available to approve another connection.
 
-Install **both** 0.5.0 apps for remote controls and project transfer. Use **Shared Wi-Fi** for a router and **Hotspot** for a phone-hosted network. If setup fails, use **Copy connection details**. E01 means the address was unreachable, E02 means the secure handshake failed, E03 means approval or the first frame was interrupted, and E04 means a running preview stopped. A new RSA certificate is created in memory each time PC monitor starts. Never approve mismatched codes.
+Use Android 0.5.0 or later and [Windows Monitor 0.5.0](https://github.com/Darkhorse31/Creator-Camera/releases/tag/v0.5.0) for remote controls and project transfer. Use **Shared Wi-Fi** for a router and **Hotspot** for a phone-hosted network. If setup fails, use **Copy connection details**. E01 means the address was unreachable, E02 means the secure handshake failed, E03 means approval or the first frame was interrupted, and E04 means a running preview stopped. A new RSA certificate is created in memory each time PC monitor starts. Never approve mismatched codes.
 
 The viewer uses .NET Framework 4.8 and a local TLS connection on TCP port 49531. The displayed pairing code ties the phone certificate to a fresh challenge from the viewer. Approval expires after 45 seconds. If the PC cannot connect, check the address and avoid guest networks that isolate devices.
 
@@ -46,7 +46,7 @@ To compile the Windows viewer on a PC with .NET Framework 4.8, run this command 
 
 ## Capture controls
 
-- **Bokeh OFF / Bokeh ON** selects whether the background blur is baked into the take. Hold **Hold clean** to compare the preview before recording. The bokeh effect falls back to the clean frame when tracking is unavailable.
+- **Bokeh OFF / Bokeh ON** selects whether the background blur is baked into the take. Open **Tools** and tap **Compare** to view the clean preview. Tap **Show bokeh** to return to the effect. The bokeh effect falls back to the clean frame when tracking is unavailable.
 - When the phone reports face detection and supports autofocus regions, the largest detected face guides focus. The focus label reflects the camera’s reported state. Tap the preview to focus. **Lock focus** uses your last tap within five seconds, otherwise the center, and a preview tap can move a locked focus point. **Lock AE/WB** holds the available exposure and white-balance settings.
 - Set a 3-second or 10-second countdown to get in position. Blur, grid, countdown, and microphone settings persist locally. Each launch starts in Clean mode.
 - Grant microphone access and press Record again, or choose **Mic off** to capture silent video. The microphone meter reads CameraX peak amplitude during the take. The recording uses Android's active audio route. The app does not choose an input device.
@@ -62,4 +62,4 @@ Film the same framing and lighting with the stock camera, Creator Camera in Clea
 
 ## Publishing a version
 
-Increment versionName and versionCode, test the build and commit the changes on main. Place the signed CreatorCamera-vX.Y.Z.apk and CreatorMonitor-vX.Y.Z.exe in a separate directory. Run `tools/publish.sh /absolute/build/directory "Release notes"` with GitHub CLI authenticated. This pushes main, creates a version draft and sends only the packages, notices, checksums and publication workflow to a separate builds/vX.Y.Z branch. GitHub Actions checks the packaged viewer on Windows, verifies the checksums and publishes the draft. Keep signing keys outside Git. Ordinary source pushes do not publish builds.
+Increment versionName and versionCode, test the build and commit the changes on main. Place the signed CreatorCamera-vX.Y.Z.apk and CreatorMonitor-vX.Y.Z.exe in a separate directory. Run `tools/publish.sh /absolute/build/directory "Release notes"` with GitHub CLI authenticated. This pushes main, creates a version draft and sends only the packages, notices, checksums and publication workflow to a separate builds/vX.Y.Z branch. GitHub Actions checks the packaged viewer on Windows, verifies the checksums and publishes the draft. For an Android-only update, append `--android-only` to the publishing command. Keep signing keys outside Git. Ordinary source pushes do not publish builds.
