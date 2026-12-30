@@ -7,24 +7,15 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import androidx.activity.ComponentActivity
 import androidx.camera.view.PreviewView
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
-import java.io.DataInputStream
 import java.net.Inet4Address
-import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.NetworkInterface
-import java.security.KeyPairGenerator
-import java.security.KeyStore
-import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.KeyManagerFactory
-import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 
 /** One explicitly approved viewer. Frames are pulled only as fast as the viewer can consume them. */
@@ -83,40 +74,38 @@ internal class TripodMonitor(
         onChange("Starting…")
         worker = Thread({
             try {
-                val (context, certificate) = identity()
-                context.serverSocketFactory.createServerSocket().use { server ->
+                val tls = MonitorTls()
+                tls.listen(address).use { server ->
                     listener = server
                     if (stopped) return@use
-                    server.reuseAddress = true
-                    server.bind(InetSocketAddress(address, 49531), 1)
                     val ip = address.hostAddress.orEmpty()
                     post { onChange(ip) }
                     while (!stopped) {
-                        (server.accept() as SSLSocket).use connection@{ client ->
-                            viewer = client
-                            if (stopped) return@connection
-                            try {
-                                client.enabledProtocols = arrayOf("TLSv1.2")
-                                client.soTimeout = 8_000
-                                client.tcpNoDelay = true
-                                client.startHandshake()
-                                val input = DataInputStream(client.inputStream)
-                                if (input.read() != 1) return@connection
-                                val challenge = ByteArray(16)
-                                input.readFully(challenge)
-                                val digest = MessageDigest.getInstance("SHA-256").digest(certificate + challenge)
-                                val code = digest.take(6).joinToString("") { "%02X".format(it) }
-                                    .chunked(4).joinToString("-")
+                        val socket = server.accept() as SSLSocket
+                        viewer = socket
+                        var paired = false
+                        try {
+                            socket.use { client ->
+                                if (stopped) return@Thread
+                                val code = tls.pair(client)
+                                paired = true
                                 if (approve(client, code)) {
                                     post { onChange("PC live · Stop") }
                                     stream(client)
                                 }
-                            } catch (_: java.io.IOException) {
-                                // The viewer disconnected or the TLS handshake failed.
-                            } finally {
-                                viewer = null
-                                post { onChange(ip) }
                             }
+                        } catch (error: Exception) {
+                            if (!stopped) {
+                                android.util.Log.w("TripodMonitor", "Viewer session ended", error)
+                                if (!paired) post {
+                                    android.widget.Toast.makeText(activity,
+                                        "Pairing failed · ${error.javaClass.simpleName} · Retry on PC",
+                                        android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        } finally {
+                            viewer = null
+                            post { onChange(ip) }
                         }
                     }
                 }
@@ -137,9 +126,18 @@ internal class TripodMonitor(
         val response = CountDownLatch(1)
         var accepted = false
         post {
+            val digits = android.widget.TextView(activity).apply {
+                text = code
+                textSize = 26f
+                typeface = android.graphics.Typeface.MONOSPACE
+                gravity = android.view.Gravity.CENTER
+                setTextColor(0xFFFFBF29.toInt())
+                setPadding(0, 18, 0, 18)
+            }
             dialog = AlertDialog.Builder(activity)
-                .setTitle("Allow this Windows monitor?")
-                .setMessage("Check that your PC shows $code.\n\nOnly approve a matching code. The PC will see your live camera preview.")
+                .setTitle("Pair Windows monitor")
+                .setMessage("Allow live preview only if this code matches the one on your PC.")
+                .setView(digits)
                 .setNegativeButton("Decline", null)
                 .setPositiveButton("Allow") { _, _ -> accepted = true }
                 .setOnDismissListener { response.countDown() }
@@ -195,23 +193,5 @@ internal class TripodMonitor(
             runCatching { listener?.close() }
             runCatching { viewer?.close() }
         }.start()
-    }
-
-    private fun identity(): Pair<SSLContext, ByteArray> {
-        val alias = "CreatorCameraMonitor"
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        if (!store.containsAlias(alias)) {
-            val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore")
-            generator.initialize(KeyGenParameterSpec.Builder(alias,
-                KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
-                .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA384, KeyProperties.DIGEST_SHA512)
-                .build())
-            generator.generateKeyPair()
-        }
-        val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
-        keys.init(store, null)
-        val context = SSLContext.getInstance("TLS")
-        context.init(keys.keyManagers, null, null)
-        return context to store.getCertificate(alias).encoded
     }
 }

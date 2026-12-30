@@ -11,8 +11,8 @@ android {
         applicationId = "com.creatorcamera"
         minSdk = 30
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.3.2"
+        versionCode = 6
+        versionName = "0.4.0"
     }
 
     compileOptions {
@@ -28,6 +28,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
     testImplementation("junit:junit:4.13.2")
     val cameraX = "1.5.0"
     implementation("androidx.camera:camera-camera2:$cameraX")

@@ -1012,12 +1012,12 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "CreatorCamera"
-        private const val BACKGROUND = 0xFF101315.toInt()
-        private const val PANEL = 0xFF252B2D.toInt()
-        private const val SELECTED = 0xFF4D3B2A.toInt()
+        private const val BACKGROUND = 0xFF101318.toInt()
+        private const val PANEL = 0xFF242931.toInt()
+        private const val SELECTED = 0xFF57411B.toInt()
         private const val INK = 0xFFF3F0E8.toInt()
         private const val MUTED = 0xFFB2B9B8.toInt()
-        private const val ACCENT = 0xFFF0CA91.toInt()
+        private const val ACCENT = 0xFFFFBF29.toInt()
         private const val RED = 0xFFBA363F.toInt()
         private const val MASK_READY = "Bokeh tracking"
         private const val MASK_WAIT = "Clean · move closer for bokeh"

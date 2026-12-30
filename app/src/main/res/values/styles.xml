@@ -1,10 +1,10 @@
 <resources>
     <style name="Theme.CreatorCamera" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">#101315</item>
-        <item name="android:colorAccent">#F0CA91</item>
+        <item name="android:windowBackground">#101318</item>
+        <item name="android:colorAccent">#FFBF29</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:statusBarColor">#101315</item>
-        <item name="android:navigationBarColor">#101315</item>
+        <item name="android:statusBarColor">#101318</item>
+        <item name="android:navigationBarColor">#101318</item>
     </style>
 </resources>
