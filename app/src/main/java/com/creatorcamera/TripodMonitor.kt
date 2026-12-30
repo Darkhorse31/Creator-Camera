@@ -22,6 +22,7 @@ import javax.net.ssl.SSLSocket
 internal class TripodMonitor(
     private val activity: ComponentActivity,
     private val preview: PreviewView,
+    private val panel: (String) -> Unit,
     private val status: () -> String,
     private val onChange: (String) -> Unit,
 ) {
@@ -79,7 +80,10 @@ internal class TripodMonitor(
                     listener = server
                     if (stopped) return@use
                     val ip = address.hostAddress.orEmpty()
-                    post { onChange(ip) }
+                    post {
+                        onChange(ip)
+                        panel("PC monitor    ·    $ip\nEnter this IP on Windows and select Connect. Tap here to hide.")
+                    }
                     while (!stopped) {
                         val socket = server.accept() as SSLSocket
                         viewer = socket
@@ -87,20 +91,25 @@ internal class TripodMonitor(
                         try {
                             socket.use { client ->
                                 if (stopped) return@Thread
+                                post { panel("PC reached    ·    Securing connection…") }
                                 val code = tls.pair(client)
                                 paired = true
                                 if (approve(client, code)) {
-                                    post { onChange("PC live · Stop") }
+                                    post { panel(""); onChange("PC live · Stop") }
                                     stream(client)
+                                    post { panel("PC disconnected    ·    $ip\nSelect Connect on Windows to resume.") }
+                                } else {
+                                    post { panel("Approval ended    ·    $ip\nSelect Connect on Windows to try again.") }
                                 }
                             }
                         } catch (error: Exception) {
                             if (!stopped) {
                                 android.util.Log.w("TripodMonitor", "Viewer session ended", error)
-                                if (!paired) post {
-                                    android.widget.Toast.makeText(activity,
-                                        "Pairing failed · ${error.javaClass.simpleName} · Retry on PC",
-                                        android.widget.Toast.LENGTH_LONG).show()
+                                post {
+                                    val stage = if (paired) "PC disconnected" else "Secure pairing failed"
+                                    val cause = error.cause ?: error
+                                    val detail = cause.message?.take(90).orEmpty()
+                                    panel("$stage    ·    $ip\n${cause.javaClass.simpleName} $detail\nSelect Retry on Windows. Tap here to hide.")
                                 }
                             }
                         } finally {

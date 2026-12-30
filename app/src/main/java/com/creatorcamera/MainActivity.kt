@@ -116,6 +116,7 @@ class MainActivity : ComponentActivity() {
     private var awbLockSupported = false
     private var fpsRequested = false
     private var recordingAudio = false
+    private lateinit var connection: TextView
     private lateinit var monitorButton: TextView
     private lateinit var focusStatus: TextView
     private var monitor: TripodMonitor? = null
@@ -183,9 +184,13 @@ class MainActivity : ComponentActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(BACKGROUND)
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setPadding(dp(10), dp(5), dp(10), dp(5))
         }
         val header = row(Gravity.CENTER_VERTICAL)
+        header.addView(android.widget.ImageView(this).apply {
+            setImageResource(R.mipmap.creator)
+            contentDescription = "Creator Camera"
+        }, LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(9) })
         monitorButton = button("PC monitor") { toggleMonitor() }
         header.addView(monitorButton, LinearLayout.LayoutParams(dp(150), -1))
         focusStatus = label("Auto focus", 12, INK, true).apply { gravity = Gravity.CENTER }
@@ -197,12 +202,12 @@ class MainActivity : ComponentActivity() {
         }.apply { setPadding(dp(10), 0, dp(10), 0) }
         header.addView(format, LinearLayout.LayoutParams(-2, -1))
         time = label("00:00", 15, INK, true).apply {
-            minWidth = dp(70)
-            gravity = Gravity.END
+            minWidth = dp(76)
+            gravity = Gravity.CENTER
             typeface = Typeface.MONOSPACE
         }
         header.addView(time)
-        root.addView(header, LinearLayout.LayoutParams(-1, dp(38)))
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(42)))
 
         val body = row(Gravity.CENTER_VERTICAL)
         val frame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -237,6 +242,21 @@ class MainActivity : ComponentActivity() {
             setShadowLayer(dp(6).toFloat(), 0f, 0f, Color.BLACK)
         }
         image.addView(countdownNumber, FrameLayout.LayoutParams(-1, -1))
+        connection = label("", 13, INK, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = tile(0xF01B222C.toInt())
+            visibility = View.GONE
+            setOnClickListener { visibility = View.GONE }
+        }
+        frame.addView(connection, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
+            setMargins(dp(8), dp(8), dp(8), 0)
+        })
+        val tools = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(0, 0, dp(7), 0)
+        }
         val rail = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -249,23 +269,27 @@ class MainActivity : ComponentActivity() {
         modeButton.icon(R.drawable.ic_blur)
         clipButton.icon(R.drawable.ic_clip)
         rail.addView(modeButton, railParams())
-        rail.addView(recordButton, railParams())
+        rail.addView(recordButton, LinearLayout.LayoutParams(dp(72), dp(72)).apply {
+            topMargin = dp(6)
+            bottomMargin = dp(6)
+        })
         rail.addView(clipButton, railParams())
+        body.addView(tools, LinearLayout.LayoutParams(dp(94), -1))
         body.addView(frame, LinearLayout.LayoutParams(0, -1, 1f))
-        body.addView(rail, LinearLayout.LayoutParams(dp(108), -1))
-        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+        body.addView(rail, LinearLayout.LayoutParams(dp(104), -1))
+        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(5) })
 
         val controls = row(Gravity.CENTER_VERTICAL)
         focusButton = button("Focus") {
             val tap = tappedPoint?.takeIf { SystemClock.elapsedRealtime() < manualUntil }
             focusAt(tap?.first ?: (preview.width / 2f), tap?.second ?: (preview.height / 2f), !focusLocked)
         }
-        focusButton.icon(R.drawable.ic_focus)
         lockButton = button("Lock AE/WB") { toggleLookLock() }
         gridButton = button(if (guides.grid) "Grid on" else "Grid off") {
             guides.grid = !guides.grid
             prefs.edit().putBoolean("grid", guides.grid).apply()
             gridButton.text = if (guides.grid) "Grid on" else "Grid off"
+            gridButton.selectedTile(guides.grid)
             guides.invalidate()
         }
         timerButton = button("") {
@@ -299,16 +323,17 @@ class MainActivity : ComponentActivity() {
                 }
             })
         }
-        listOf(focusButton, lockButton, gridButton, timerButton, compareButton).forEach { control ->
-            controls.addView(control, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
-                marginEnd = dp(5)
+        listOf(focusButton to R.drawable.ic_focus, lockButton to R.drawable.ic_lock,
+            gridButton to R.drawable.ic_grid, timerButton to R.drawable.ic_timer).forEach { (control, icon) ->
+            control.textSize = 11f
+            control.setCompoundDrawablesWithIntrinsicBounds(0, icon, 0, 0)
+            control.compoundDrawablePadding = dp(3)
+            tools.addView(control, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+                topMargin = dp(2)
+                bottomMargin = dp(2)
             })
         }
-        controls.addView(blurLabel, LinearLayout.LayoutParams(dp(58), -1))
-        controls.addView(blurSlider, LinearLayout.LayoutParams(0, -1, 1.35f))
-        root.addView(controls, LinearLayout.LayoutParams(-1, dp(45)).apply { topMargin = dp(4) })
-
-        val status = row(Gravity.CENTER_VERTICAL)
+        val status = controls
         displayStatus = label("Opening rear camera…", 12, MUTED)
         status.addView(displayStatus, LinearLayout.LayoutParams(0, -2, 1f))
         audioLabel = button("") {
@@ -320,7 +345,11 @@ class MainActivity : ComponentActivity() {
                 updateControls()
             }
         }.apply { setPadding(dp(8), 0, dp(8), 0) }
-        status.addView(audioLabel)
+        status.addView(compareButton, LinearLayout.LayoutParams(dp(84), dp(40)))
+        status.addView(blurLabel, LinearLayout.LayoutParams(dp(58), -1))
+        status.addView(blurSlider, LinearLayout.LayoutParams(0, -1, 0.62f))
+        audioLabel.icon(R.drawable.ic_mic)
+        status.addView(audioLabel, LinearLayout.LayoutParams(dp(102), dp(40)))
         audioMeter = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progressTintList = ColorStateList.valueOf(ACCENT)
@@ -328,7 +357,7 @@ class MainActivity : ComponentActivity() {
             contentDescription = "Microphone peak"
         }
         status.addView(audioMeter, LinearLayout.LayoutParams(dp(76), dp(5)).apply { marginStart = dp(8) })
-        root.addView(status, LinearLayout.LayoutParams(-1, dp(22)))
+        root.addView(status, LinearLayout.LayoutParams(-1, dp(47)).apply { topMargin = dp(3) })
         setContentView(root)
         updateControls()
     }
@@ -338,7 +367,10 @@ class MainActivity : ComponentActivity() {
             stopMonitor()
             return
         }
-        val session = TripodMonitor(this, preview, {
+        val session = TripodMonitor(this, preview, { note ->
+            connection.text = note
+            connection.visibility = if (note.isEmpty()) View.GONE else View.VISIBLE
+        }, {
             val state = when {
                 finishing -> "Saving"
                 recordingStarted -> "REC ${time.text}"
@@ -358,7 +390,7 @@ class MainActivity : ComponentActivity() {
                 displayStatus.text = message
             } else {
                 monitorButton.text = message
-                monitorButton.background = tile(SELECTED)
+                monitorButton.selectedTile(true)
             }
         }
         monitor = session
@@ -369,7 +401,8 @@ class MainActivity : ComponentActivity() {
         monitor?.stop()
         monitor = null
         monitorButton.text = "PC monitor"
-        monitorButton.background = tile(PANEL)
+        connection.visibility = View.GONE
+        monitorButton.selectedTile(false)
     }
 
     private fun startCamera() {
@@ -855,7 +888,7 @@ class MainActivity : ComponentActivity() {
                 else -> "Mic permission"
             }
         }
-        recordButton.text = when {
+        val shutter = when {
             !has(Manifest.permission.CAMERA) -> "Allow"
             finishing -> "Saving"
             previewRetry -> "Retry"
@@ -863,9 +896,24 @@ class MainActivity : ComponentActivity() {
             recording != null -> "Stop"
             else -> "Record"
         }
-        recordButton.background = tile(if (recording != null) RED else ACCENT)
-        recordButton.setTextColor(if (recording != null) Color.WHITE else BACKGROUND)
-        recordButton.icon(if (recording == null) R.drawable.ic_record else R.drawable.ic_stop)
+        recordButton.contentDescription = shutter
+        recordButton.text = if (shutter == "Record" || shutter == "Stop") "" else shutter
+        recordButton.setTextColor(Color.WHITE)
+        val ring = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setStroke(dp(3), if (finishing) MUTED else INK)
+        }
+        val core = GradientDrawable().apply {
+            shape = if (shutter == "Stop") GradientDrawable.RECTANGLE else GradientDrawable.OVAL
+            cornerRadius = dp(6).toFloat()
+            setColor(if (shutter == "Record" || shutter == "Stop") 0xFFFF454F.toInt() else PANEL)
+        }
+        val inset = dp(if (shutter == "Stop") 21 else 7)
+        recordButton.background = android.graphics.drawable.LayerDrawable(arrayOf(ring, core)).apply {
+            setLayerInset(1, inset, inset, inset, inset)
+        }
+        time.setTextColor(if (recording != null) Color.WHITE else ACCENT)
+        time.background = tile(if (recording != null) RED else BACKGROUND)
         recordButton.isEnabled = !has(Manifest.permission.CAMERA) ||
             (!finishing && (recording != null || countdown != null || previewRetry || (ready && !lookChangePending)))
         focusButton.text = if (focusLocked) "Unlock" else "Lock focus"
@@ -876,6 +924,15 @@ class MainActivity : ComponentActivity() {
             else -> "AE/WB"
         }
         timerButton.text = if (timerSeconds == 0) "Timer off" else "Timer ${timerSeconds}s"
+        focusButton.selectedTile(focusLocked)
+        gridButton.selectedTile(guides.grid)
+        timerButton.selectedTile(timerSeconds != 0)
+        lockButton.selectedTile(lookLocked)
+        modeButton.selectedTile(cameraBlur)
+        val showBlur = if (cameraBlur) View.VISIBLE else View.GONE
+        compareButton.visibility = showBlur
+        blurSlider.visibility = showBlur
+        blurLabel.visibility = showBlur
         focusButton.isEnabled = ready && countdown == null && !finishing && !lookChangePending
         lockButton.isEnabled = adjustable && !lookChangePending && (aeLockSupported || awbLockSupported)
         timerButton.isEnabled = adjustable
@@ -948,9 +1005,17 @@ class MainActivity : ComponentActivity() {
         background = tile(PANEL)
         gravity = Gravity.CENTER
         maxLines = 2
+        setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
         isFocusable = true
         setPadding(dp(3), dp(2), dp(3), dp(2))
         setOnClickListener { click() }
+    }
+
+    private fun TextView.selectedTile(active: Boolean) {
+        background = tile(if (active) SELECTED else PANEL)
+        val tint = if (active) ACCENT else INK
+        setTextColor(tint)
+        compoundDrawableTintList = ColorStateList.valueOf(tint)
     }
 
     private fun TextView.icon(resource: Int) {

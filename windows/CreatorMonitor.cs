@@ -160,7 +160,7 @@ internal sealed class CreatorMonitor : Form
     {
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         SuspendLayout();
-        Text = "Creator Camera   /   Studio Monitor   0.4.0";
+        Text = "Creator Camera   /   Studio Monitor   0.4.1";
         AutoScaleDimensions = new SizeF(96f,96f);
         AutoScaleMode = AutoScaleMode.Dpi;
         BackColor = dark;
@@ -377,7 +377,7 @@ internal sealed class CreatorMonitor : Form
             var titles = new[] { "Phone unreachable", "Secure pairing failed", "Approval ended", "Preview paused" };
             var help = new[] {
                 "Check that PC monitor is on and the IP matches. Guest Wi-Fi may block local devices.",
-                "The phone answered but TLS did not finish. Update both apps to 0.4.0 or later. Restart PC monitor and try again.",
+                "The phone answered but TLS did not finish. Update both apps to 0.4.1 or later. Restart PC monitor and try again.",
                 "Reconnect and approve the matching code on the phone within 45 seconds.",
                 "Check the network and keep Creator Camera open, then reconnect."
             };
@@ -388,7 +388,7 @@ internal sealed class CreatorMonitor : Form
                     Disconnect(help[stage]);
                     Screen("CONNECTION   /   E0" + (stage+1), titles[stage], help[stage]);
                     phase.ForeColor = Color.Salmon;
-                    diagnostic = "Monitor 0.4.0 | " + titles[stage] + " | " + ip + ":49531 | " + cause.GetType().Name + " | " + cause.Message;
+                    diagnostic = "Monitor 0.4.1 | " + titles[stage] + " | " + ip + ":49531 | " + cause.GetType().Name + " | " + cause.Message;
                     copy.Text = "Copy connection details";
                     copy.Visible = true;
                     status.Text = ip + "   /   " + cause.GetType().Name;
