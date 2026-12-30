@@ -1,5 +1,7 @@
 # Third-party notices
 
+Inter is distributed under the [SIL Open Font License 1.1](licenses/Inter-OFL.txt). The app bundles regular and semibold instances.
+
 The MIT license covers the original Creator Camera Android and Windows code, documentation and artwork. Third-party components retain their own licenses and notices.
 
 - [OkHttp and OkHttp TLS](https://github.com/square/okhttp) and [Okio](https://github.com/square/okio) are copyright Square, Inc. and contributors, distributed under the [Apache License 2.0](licenses/Apache-2.0.txt).

@@ -1,5 +1,7 @@
 using System;
 using System.Drawing;
+using System.Drawing.Text;
+using System.Runtime.InteropServices;
 using System.IO;
 using System.Net;
 using System.Net.Security;
@@ -10,6 +12,22 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+
+internal sealed class MonitorRequest
+{
+    public readonly byte Action;
+    public readonly ushort X;
+    public readonly ushort Y;
+    public readonly string Destination;
+
+    public MonitorRequest(byte action, ushort x = 32768, ushort y = 32768, string destination = null)
+    {
+        Action = action;
+        X = x;
+        Y = y;
+        Destination = destination;
+    }
+}
 
 internal static class MonitorProtocol
 {
@@ -34,7 +52,9 @@ internal static class MonitorProtocol
         return data;
     }
 
-    public static void Receive(TcpClient client, IPAddress ip, Action<string> showCode, Action<string, byte[]> showFrame, Action secure = null)
+    public static void Receive(TcpClient client, IPAddress ip, Action<string> showCode, Action<string, byte[]> showFrame, Action secure = null,
+        Func<MonitorRequest> pending = null, Func<bool> showPreview = null,
+        Action<string> feedback = null, Action<string> saved = null)
     {
         if (!client.ConnectAsync(ip, 49531).Wait(7000)) throw new TimeoutException();
         client.NoDelay = true;
@@ -56,17 +76,116 @@ internal static class MonitorProtocol
             tls.Write(challenge, 0, challenge.Length);
             using (var reader = new BinaryReader(tls, Encoding.UTF8, true))
             {
+                bool remote = false;
                 while (true)
                 {
-                    tls.WriteByte(2);
-                    var info = Encoding.UTF8.GetString(ReadBlock(reader, 1024));
-                    client.ReceiveTimeout = 5000;
+                    MonitorRequest command = remote && pending != null ? pending() : null;
+                    if (command != null)
+                    {
+                        if (command.Destination != null)
+                        {
+                            tls.WriteByte(5);
+                            var folder = ReceiveProject(reader, command.Destination, feedback);
+                            if (folder != null && saved != null) saved(folder);
+                        }
+                        else
+                        {
+                            var packet = command.Action == 3
+                                ? new[] { (byte)4, command.Action, (byte)(command.X >> 8), (byte)command.X,
+                                    (byte)(command.Y >> 8), (byte)command.Y }
+                                : new[] { (byte)4, command.Action };
+                            tls.Write(packet, 0, packet.Length);
+                            if (feedback != null) feedback(Text(reader));
+                            else Text(reader);
+                        }
+                    }
+
+                    tls.WriteByte(remote && showPreview != null && !showPreview() ? (byte)3 : (byte)2);
+                    var info = Text(reader);
+                    client.ReceiveTimeout = 15000;
                     var jpeg = ReadBlock(reader, 2 * 1024 * 1024);
+                    remote = info.EndsWith(RemoteMarker, StringComparison.Ordinal);
                     showFrame(info, jpeg);
                 }
             }
         }
     }
+    internal const string RemoteMarker = "   |   CC_REMOTE_1";
+
+    private static string Text(BinaryReader reader)
+    {
+        return Encoding.UTF8.GetString(ReadBlock(reader, 2048));
+    }
+
+    private static string SafeName(string name)
+    {
+        var result = new StringBuilder();
+        foreach (char value in name)
+        {
+            if (result.Length >= 80) break;
+            result.Append(char.IsLetterOrDigit(value) || value == ' ' || value == '_' || value == '-' || value == '.'
+                ? value : '_');
+        }
+        var safe = result.ToString().Trim().Trim('.');
+        return safe.Length == 0 ? "Project" : safe;
+    }
+
+    private static string ReceiveProject(BinaryReader reader, string destination, Action<string> feedback)
+    {
+        int count = IPAddress.NetworkToHostOrder(reader.ReadInt32());
+        if (count == -1)
+        {
+            var error = Text(reader);
+            if (feedback != null) feedback(error);
+            return null;
+        }
+        if (count <= 0 || count > 10000) throw new InvalidDataException("Invalid project size.");
+        var project = SafeName(Text(reader));
+        var suffix = DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+        var folder = Path.Combine(destination, project + "-" + suffix);
+        var staging = Path.Combine(destination, ".CreatorCamera-" + suffix + ".partial");
+        Directory.CreateDirectory(staging);
+        var buffer = new byte[128 * 1024];
+        try
+        {
+            for (int index = 1; index <= count; index++)
+            {
+                var name = SafeName(Path.GetFileNameWithoutExtension(Text(reader)));
+                long remaining = IPAddress.NetworkToHostOrder(reader.ReadInt64());
+                if (remaining <= 0) throw new InvalidDataException("Invalid clip size.");
+                string path = Path.Combine(staging, index.ToString("D4") + "-" + name + ".mp4");
+                var progress = System.Diagnostics.Stopwatch.StartNew();
+                long received = 0;
+                using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+                {
+                    while (remaining > 0)
+                    {
+                        int read = reader.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
+                        if (read <= 0) throw new EndOfStreamException("The clip transfer was interrupted.");
+                        file.Write(buffer, 0, read);
+                        remaining -= read;
+                        received += read;
+                        if (feedback != null && (progress.ElapsedMilliseconds >= 500 || remaining == 0))
+                        {
+                            feedback(String.Format("Copying clip {0} of {1}  ·  {2:P0}",
+                                index, count, (double)received / (received + (double)remaining)));
+                            progress.Restart();
+                        }
+                    }
+                }
+            }
+            Directory.Move(staging, folder);
+            return folder;
+        }
+        catch
+        {
+            try { Directory.Delete(staging, true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
 }
 
 internal sealed class CreatorMonitor : Form
@@ -79,6 +198,76 @@ internal sealed class CreatorMonitor : Form
     private readonly Label hint = new Label();
     private readonly CheckBox mirror = new CheckBox();
     private TcpClient active;
+    private readonly object requestLock = new object();
+    private MonitorRequest pending;
+    private volatile bool previewEnabled = true;
+    private bool remoteAvailable;
+    private bool transferring;
+    private string lastExport;
+    private string remoteNotice;
+    private DateTime noticeUntil;
+    private readonly Panel remoteControls = new Panel();
+    private readonly Button record = new Button();
+    private readonly Button focus = new Button();
+    private readonly Button phonePreview = new Button();
+    private readonly Button previewToggle = new Button();
+    private readonly Button export = new Button();
+    private readonly Button openExport = new Button();
+    private readonly Button stop = new Button();
+    private static readonly PrivateFontCollection inter = new PrivateFontCollection();
+    private static FontFamily interRegular;
+    private static FontFamily interSemibold;
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr AddFontMemResourceEx(IntPtr bytes, uint length, IntPtr reserved, ref uint count);
+
+    private static Font StudioFont(float size, bool bold = false)
+    {
+        var family = bold ? interSemibold ?? interRegular : interRegular;
+        if (family != null)
+        {
+            try
+            {
+                var font = new Font(family, size);
+                try { font.GetHeight(); }
+                catch { font.Dispose(); throw; }
+                return font;
+            }
+            catch (ArgumentException) { }
+        }
+        return new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular);
+    }
+
+    private static void LoadStudioFont()
+    {
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT) return;
+        foreach (string name in new[] { "Inter-Regular.ttf", "Inter-Semibold.ttf" })
+        using (var stream = typeof(CreatorMonitor).Assembly.GetManifestResourceStream(name))
+        {
+            if (stream == null) continue;
+            using (var data = new MemoryStream())
+            {
+                stream.CopyTo(data);
+                var bytes = data.ToArray();
+                IntPtr memory = Marshal.AllocHGlobal(bytes.Length);
+                Marshal.Copy(bytes, 0, memory, bytes.Length);
+                uint count = 0;
+                if (AddFontMemResourceEx(memory, (uint)bytes.Length, IntPtr.Zero, ref count) == IntPtr.Zero)
+                {
+                    Marshal.FreeHGlobal(memory);
+                    continue;
+                }
+                // Keep the embedded font registered for GDI and GDI+ for this process.
+                try { inter.AddMemoryFont(memory, bytes.Length); }
+                catch (ArgumentException) { }
+            }
+        }
+        foreach (var family in inter.Families)
+        {
+            if (family.Name.IndexOf("Semi", StringComparison.OrdinalIgnoreCase) >= 0) interSemibold = family;
+            else if (family.Name.StartsWith("Inter", StringComparison.OrdinalIgnoreCase)) interRegular = family;
+        }
+    }
     private bool fullScreen;
     private readonly Panel controls = new Panel();
     private readonly Panel top = new Panel();
@@ -98,7 +287,7 @@ internal sealed class CreatorMonitor : Form
     private void Place(Control parent, Control item, string text, int x, int y, int w, int h, float size, bool bold)
     {
         item.Text = text;
-        item.Font = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular);
+        item.Font = StudioFont(size, bold);
         item.SetBounds(x,y,w,h);
         var label = item as Label;
         if (label != null) { label.TextAlign = ContentAlignment.MiddleLeft; label.ForeColor = secondary; }
@@ -143,7 +332,8 @@ internal sealed class CreatorMonitor : Form
     private static void Main()
     {
         Application.EnableVisualStyles();
-        Application.SetCompatibleTextRenderingDefault(false);
+        Application.SetCompatibleTextRenderingDefault(true);
+        LoadStudioFont();
         Application.Run(new CreatorMonitor());
     }
 
@@ -160,13 +350,13 @@ internal sealed class CreatorMonitor : Form
     {
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         SuspendLayout();
-        Text = "Creator Camera   /   Studio Monitor   0.4.2";
+        Text = "Creator Camera   /   Studio Monitor   0.5.0";
         AutoScaleDimensions = new SizeF(96f,96f);
         AutoScaleMode = AutoScaleMode.Dpi;
         BackColor = dark;
         ForeColor = Color.WhiteSmoke;
         MinimumSize = new Size(840,530);
-        ClientSize = new Size(1100,675);
+        ClientSize = new Size(1180,730);
         StartPosition = FormStartPosition.CenterScreen;
         KeyPreview = true;
         controls.BackColor = Color.FromArgb(24,28,35);
@@ -196,9 +386,34 @@ internal sealed class CreatorMonitor : Form
         connect.ForeColor = dark;
         connect.Click += delegate { ToggleConnection(); };
         AcceptButton = connect;
-        Place(controls,new Label(),"PREVIEW",23,374,220,22,9,true);
-        Place(controls,mirror,"  Mirror on this PC",25,408,235,32,10,false);
-        Place(controls,copy,"Copy connection details",24,457,238,36,10,false);
+
+        Place(controls,mirror,"  Mirror on this PC",25,342,235,32,10,false);
+        Place(controls,copy,"Copy connection details",24,380,238,36,10,false);
+        Place(controls,remoteControls,"",24,386,238,250,10,false);
+        Place(remoteControls,new Label(),"PHONE CONTROLS",0,0,238,24,9,true);
+        Place(remoteControls,record,"Record",0,30,115,40,10,true);
+        record.BackColor = amber;
+        record.ForeColor = dark;
+        record.Click += delegate { Queue(new MonitorRequest(1)); };
+        Place(remoteControls,stop,"Stop",123,30,115,40,10,true);
+        stop.Click += delegate { Queue(new MonitorRequest(2)); };
+        Place(remoteControls,focus,"Center focus",0,76,115,38,9,false);
+        focus.Click += delegate { Queue(new MonitorRequest(3)); };
+        Place(remoteControls,previewToggle,"Pause preview",123,76,115,38,9,false);
+        previewToggle.Click += delegate {
+            previewEnabled = !previewEnabled;
+            previewToggle.Text = previewEnabled ? "Pause preview" : "Resume preview";
+        };
+        Place(remoteControls,phonePreview,"Review on phone",0,120,238,36,10,false);
+        phonePreview.Click += delegate { Queue(new MonitorRequest(phonePreview.Text == "Live camera on phone" ? (byte)5 : (byte)4)); };
+        Place(remoteControls,export,"Copy active project",0,162,238,36,10,true);
+        export.Click += delegate { ChooseExportFolder(); };
+        Place(remoteControls,openExport,"Open copied clips",0,204,238,36,10,false);
+        openExport.Click += delegate {
+            try { System.Diagnostics.Process.Start("explorer.exe", "\"" + lastExport + "\""); }
+            catch (System.ComponentModel.Win32Exception) { SetNotice(lastExport); }
+        };
+        remoteControls.Visible = false;
         copy.Click += delegate {
             try { Clipboard.SetText(diagnostic); copy.Text = "Copied"; }
             catch (System.Runtime.InteropServices.ExternalException) { copy.Text = "Clipboard busy · retry"; }
@@ -214,12 +429,13 @@ internal sealed class CreatorMonitor : Form
         full.Click += delegate { ToggleFullScreen(); };
         status.Dock = DockStyle.Bottom;
         status.Height = 52;
-        status.Font = new Font("Segoe UI",10);
+        status.Font = StudioFont(10);
         status.TextAlign = ContentAlignment.MiddleCenter;
         status.ForeColor = secondary;
         preview.Dock = DockStyle.Fill;
         preview.SizeMode = PictureBoxSizeMode.Zoom;
         preview.BackColor = Color.Black;
+        preview.MouseClick += FocusOnPreview;
         setup.Dock = DockStyle.Fill;
         setup.BackColor = Color.FromArgb(11,14,19);
         var card = new Panel { Size = new Size(470,250) };
@@ -300,7 +516,15 @@ internal sealed class CreatorMonitor : Form
     private void Disconnect(string message)
     {
         var client = active;
-        active = null;
+        lock (requestLock)
+        {
+            active = null;
+            pending = null;
+        }
+        remoteAvailable = transferring = false;
+        remoteControls.Visible = false;
+        previewEnabled = true;
+        previewToggle.Text = "Pause preview";
         if (client != null) client.Close();
         var old = preview.Image;
         preview.Image = null;
@@ -323,12 +547,75 @@ internal sealed class CreatorMonitor : Form
             return;
         }
         var client = new TcpClient();
-        active = client;
+        lock (requestLock) active = client;
+        remoteNotice = null;
+        noticeUntil = DateTime.MinValue;
         connect.Text = "Disconnect";
         wifi.Enabled = hotspot.Enabled = address.Enabled = false;
         Screen("01    NETWORK", "Reaching your phone",ip.ToString());
         status.Text = "Connecting";
         new Thread(() => Receive(client, ip)) { IsBackground = true }.Start();
+    }
+
+    private void SetNotice(string message)
+    {
+        remoteNotice = message;
+        noticeUntil = DateTime.UtcNow.AddSeconds(7);
+        status.Text = message;
+    }
+
+    private void Queue(MonitorRequest request)
+    {
+        if (!remoteAvailable || transferring || active == null) return;
+        lock (requestLock)
+        {
+            if (pending != null) return;
+            pending = request;
+        }
+        if (request.Destination != null)
+        {
+            transferring = true;
+            SetNotice("Preparing project transfer…");
+            UpdateRemoteButtons(false, false, false);
+        }
+    }
+
+    private void ChooseExportFolder()
+    {
+        using (var picker = new FolderBrowserDialog())
+        {
+            picker.Description = "Choose where to save all clips in the active project on Android.";
+            picker.ShowNewFolderButton = true;
+            if (picker.ShowDialog(this) == DialogResult.OK)
+                Queue(new MonitorRequest(0, destination: picker.SelectedPath));
+        }
+    }
+
+    private void FocusOnPreview(object sender, MouseEventArgs e)
+    {
+        var frame = preview.Image;
+        if (e.Button != MouseButtons.Left || frame == null || !previewEnabled || setup.Visible) return;
+        float scale = Math.Min((float)preview.ClientSize.Width / frame.Width,
+            (float)preview.ClientSize.Height / frame.Height);
+        if (scale <= 0) return;
+        float width = frame.Width * scale, height = frame.Height * scale;
+        float x = (e.X - (preview.ClientSize.Width - width) / 2) / width;
+        float y = (e.Y - (preview.ClientSize.Height - height) / 2) / height;
+        if (x < 0 || x > 1 || y < 0 || y > 1) return;
+        if (mirror.Checked) x = 1 - x;
+        Queue(new MonitorRequest(3, (ushort)(x * 65535), (ushort)(y * 65535)));
+    }
+
+    private void UpdateRemoteButtons(bool taking, bool saving, bool reviewing)
+    {
+        record.Enabled = !transferring && !taking && !saving && !reviewing;
+        stop.Enabled = !transferring && taking && !saving;
+        focus.Enabled = !transferring && !reviewing;
+        phonePreview.Enabled = !transferring && !taking && !saving;
+        phonePreview.Text = reviewing ? "Live camera on phone" : "Review on phone";
+        previewToggle.Enabled = !transferring;
+        export.Enabled = !transferring && !taking && !saving;
+        openExport.Enabled = lastExport != null;
     }
 
     private void Receive(TcpClient client, IPAddress ip)
@@ -346,6 +633,15 @@ internal sealed class CreatorMonitor : Form
                 (info, jpeg) => Invoke((Action)delegate {
                     if (active != client) return;
                     stage = 3;
+                    remoteAvailable = info.EndsWith(MonitorProtocol.RemoteMarker, StringComparison.Ordinal);
+                    if (remoteAvailable)
+                    {
+                        info = info.Substring(0, info.Length - MonitorProtocol.RemoteMarker.Length);
+                        if (transferring) transferring = false;
+                        remoteControls.Visible = true;
+                        UpdateRemoteButtons(info.StartsWith("REC ") || info.StartsWith("Countdown ") ||
+                            info.StartsWith("Starting"), info.StartsWith("Saving"), info.StartsWith("Reviewing clip"));
+                    }
                     var old = preview.Image;
                     Bitmap frame = null;
                     if (jpeg.Length > 0)
@@ -358,17 +654,40 @@ internal sealed class CreatorMonitor : Form
                     preview.Image = frame;
                     if (old != null) old.Dispose();
                     setup.Visible = frame == null;
-                    if (frame == null) Screen("CONNECTED","Waiting for camera","Keep Creator Camera in the foreground.");
+                    if (frame == null)
+                    {
+                        if (!previewEnabled)
+                            Screen("CONNECTED", "Preview paused", "Use Resume preview to show the live camera.");
+                        else if (info.StartsWith("Reviewing clip"))
+                            Screen("CONNECTED", "Reviewing on phone", "Use Live camera on phone to return to the viewfinder.");
+                        else Screen("CONNECTED", "Waiting for camera", "Keep Creator Camera in the foreground.");
+                    }
                     else {
                         phase.Text = info.StartsWith("REC ") ? "RECORDING" : "LIVE PREVIEW";
                         phase.ForeColor = info.StartsWith("REC ") ? Color.Salmon : Color.FromArgb(90,218,174);
                     }
-                    status.Text = info;
+                    status.Text = DateTime.UtcNow < noticeUntil ? remoteNotice : info;
                     status.ForeColor = info.StartsWith("REC ") ? Color.Salmon : Color.WhiteSmoke;
                 }), () => Invoke((Action)delegate {
                     if (active != client) return;
                     stage = 1;
                     Screen("02    SECURITY", "Securing preview", "Phone reached. Starting encrypted pairing…");
+                }), () => {
+                    lock (requestLock)
+                    {
+                        if (active != client) return null;
+                        var next = pending;
+                        pending = null;
+                        return next;
+                    }
+                }, () => previewEnabled,
+                message => Invoke((Action)delegate {
+                    if (active == client) SetNotice(message);
+                }),
+                folder => Invoke((Action)delegate {
+                    if (active != client) return;
+                    lastExport = folder;
+                    SetNotice("Project copied  ·  " + folder);
                 }));
         }
         catch (Exception exception)
@@ -377,7 +696,7 @@ internal sealed class CreatorMonitor : Form
             var titles = new[] { "Phone unreachable", "Secure pairing failed", "Approval ended", "Preview paused" };
             var help = new[] {
                 "Check that PC monitor is on and the IP matches. Guest Wi-Fi may block local devices.",
-                "The phone answered but TLS did not finish. Update both apps to 0.4.2 or later. Restart PC monitor and try again.",
+                "The phone answered but TLS did not finish. Update both apps to 0.5.0 or later. Restart PC monitor and try again.",
                 "Reconnect and approve the matching code on the phone within 45 seconds.",
                 "Check the network and keep Creator Camera open, then reconnect."
             };
@@ -385,13 +704,15 @@ internal sealed class CreatorMonitor : Form
             {
                 BeginInvoke((Action)delegate {
                     if (active != client) return;
+                    bool failedTransfer = transferring;
                     Disconnect(help[stage]);
                     Screen("CONNECTION   /   E0" + (stage+1), titles[stage], help[stage]);
                     phase.ForeColor = Color.Salmon;
-                    diagnostic = "Monitor 0.4.2 | " + titles[stage] + " | " + ip + ":49531 | " + cause.GetType().Name + " | " + cause.Message;
+                    diagnostic = "Monitor 0.5.0 | " + titles[stage] + " | " + ip + ":49531 | " + cause.GetType().Name + " | " + cause.Message;
                     copy.Text = "Copy connection details";
                     copy.Visible = true;
-                    status.Text = ip + "   /   " + cause.GetType().Name;
+                    status.Text = failedTransfer ? "Project copy interrupted. Reconnect and retry." :
+                        ip + "   /   " + cause.GetType().Name;
                     connect.Text = "Retry";
                 });
             }

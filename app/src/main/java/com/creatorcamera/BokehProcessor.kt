@@ -75,6 +75,8 @@ internal class BokehProcessor(
         var readback: ByteBuffer? = null
         var bitmapColors: IntArray? = null
         var maskPixels: ByteBuffer? = null
+        var subject: SubjectMask? = null
+        var confidence: FloatArray? = null
 
         fun release() {
             surface.release()
@@ -114,7 +116,7 @@ internal class BokehProcessor(
             request.setTransformationInfoListener(worker) { info ->
                 if (input.rotation != info.rotationDegrees) {
                     input.rotation = info.rotationDegrees
-                    if (active === input) maskAt = -1000L
+                    if (active === input) { maskAt = -1000L; input.subject?.clear() }
                 }
             }
             texture.setOnFrameAvailableListener({ guard { draw(input) } }, handler)
@@ -223,7 +225,9 @@ internal class BokehProcessor(
         val amount = strength
         val now = SystemClock.elapsedRealtime()
         if (amount > 0 && !pendingMask && now - lastInference >= 65) runInference(input, now)
-        val hasMask = input.mask != 0 && now - maskAt <= 230
+        val maskAge = now - maskAt
+        val freshness = if (input.mask == 0) 0f else (1f - (maskAge - 260) / 440f).coerceIn(0f, 1f)
+        val hasMask = freshness > 0f
         publishMaskState(amount > 0 && hasMask)
         val blur = !compare && amount > 0 && hasMask
         if (blur) drawBlur(input, amount)
@@ -239,6 +243,7 @@ internal class BokehProcessor(
                 composite.bind("image", input.frame!!.id, 0)
                 composite.bind("soft", input.blurOut!!.id, 1)
                 composite.bind("subject", input.mask, 2)
+                composite.scalar("freshness", freshness)
                 composite.draw()
             } else {
                 copy(input, outputMatrix)
@@ -323,20 +328,15 @@ internal class BokehProcessor(
                 check(resultMask.width == rotatedWidth && resultMask.height == rotatedHeight)
                 val confidence = resultMask.buffer.order(ByteOrder.nativeOrder()).asFloatBuffer()
                 val maskPixels = input.maskPixels ?: ByteBuffer.allocateDirect(w * h).also { input.maskPixels = it }
-                maskPixels.clear()
-                var foregroundPixels = 0
+                val subject = input.subject ?: SubjectMask(w, h).also { input.subject = it }
+                val samples = input.confidence ?: FloatArray(w * h).also { input.confidence = it }
                 for (y in h - 1 downTo 0) {
                     for (x in 0 until w) {
-                        val value = confidence[rotatedIndex(x, y, w, h, rotation)]
-                        if (value > 0.65f) foregroundPixels++
-                        maskPixels.put((value.coerceIn(0f, 1f) * 255).toInt().toByte())
+                        samples[(h - 1 - y) * w + x] = confidence[rotatedIndex(x, y, w, h, rotation)]
                     }
                 }
-                if (foregroundPixels < w * h / 150) {
-                    maskAt = -1000L
-                    return@guard
-                }
-                maskPixels.flip()
+                if (now - maskAt > 700) subject.clear()
+                if (!subject.update(samples, maskPixels)) return@guard
                 current(pbuffer)
                 if (input.mask == 0) input.mask = texture(GL_TEXTURE_2D)
                 glBindTexture(GL_TEXTURE_2D, input.mask)
@@ -442,6 +442,8 @@ private class Quad(fragment: String) {
 
     fun release() = glDeleteProgram(program)
 
+    fun scalar(name: String, value: Float) = glUniform1f(uniform(name), value)
+
     private fun uniform(name: String): Int = uniforms.getOrPut(name) { glGetUniformLocation(program, name) }
 
     private fun compile(type: Int, source: String): Int {
@@ -481,10 +483,10 @@ private const val HORIZONTAL = """
         vec4 sum = vec4(0.0);
         for (int i = -7; i <= 7; i++) {
             vec2 p = uv + float(i) * offset;
-            float weight = (1.0 - smoothstep(0.12, 0.58, texture2D(subject, p).r)) * (8.0 - abs(float(i)));
+            float weight = (1.0 - smoothstep(0.12, 0.58, texture2D(subject, p).r)) * exp(-float(i * i) / 18.0);
             sum += vec4(texture2D(image, p).rgb, 1.0) * weight;
         }
-        gl_FragColor = sum / 64.0;
+        gl_FragColor = sum / 7.43;
     }
 """
 private const val VERTICAL = """
@@ -495,22 +497,23 @@ private const val VERTICAL = """
     void main() {
         vec4 sum = vec4(0.0);
         for (int i = -7; i <= 7; i++) {
-            sum += texture2D(image, uv + float(i) * offset) * (8.0 - abs(float(i)));
+            sum += texture2D(image, uv + float(i) * offset) * exp(-float(i * i) / 18.0);
         }
-        gl_FragColor = sum / 64.0;
+        gl_FragColor = sum / 7.43;
     }
 """
 private const val COMPOSITE = """
     precision highp float;
     uniform sampler2D image;
     uniform sampler2D soft;
+    uniform float freshness;
     uniform sampler2D subject;
     varying vec2 uv;
     void main() {
         vec3 sharp = texture2D(image, uv).rgb;
         vec4 background = texture2D(soft, uv);
         float foreground = smoothstep(0.12, 0.60, texture2D(subject, uv).r);
-        float blend = (1.0 - foreground) * smoothstep(0.04, 0.26, background.a);
+        float blend = freshness * (1.0 - foreground) * smoothstep(0.04, 0.26, background.a);
         gl_FragColor = vec4(mix(sharp, background.rgb / max(background.a, 0.001), blend), 1.0);
     }
 """

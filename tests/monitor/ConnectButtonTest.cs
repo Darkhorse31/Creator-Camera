@@ -30,8 +30,12 @@ internal static class ConnectButtonTest
     private static void Main(string[] args)
     {
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+        Application.SetCompatibleTextRenderingDefault(true);
         var assembly = Assembly.LoadFrom(Path.GetFullPath(args[0]));
-        using (var viewer = (Form)Activator.CreateInstance(assembly.GetType("CreatorMonitor", true), true))
+        var type = assembly.GetType("CreatorMonitor", true);
+        var loadFont = type.GetMethod("LoadStudioFont", BindingFlags.Static | BindingFlags.NonPublic);
+        if (loadFont != null) loadFont.Invoke(null, null);
+        using (var viewer = (Form)Activator.CreateInstance(type, true))
         {
             viewer.Show();
             var address = Field<TextBox>(viewer, "address");

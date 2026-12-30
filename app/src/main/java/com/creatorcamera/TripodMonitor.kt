@@ -11,18 +11,25 @@ import androidx.activity.ComponentActivity
 import androidx.camera.view.PreviewView
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
+import java.io.DataInputStream
+import java.io.IOException
 import java.net.Inet4Address
 import java.net.ServerSocket
 import java.net.NetworkInterface
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLSocket
+import com.creatorcamera.ProjectTransfer.writeText
 
 /** One explicitly approved viewer. Frames are pulled only as fast as the viewer can consume them. */
 internal class TripodMonitor(
     private val activity: ComponentActivity,
     private val preview: PreviewView,
     private val panel: (String) -> Unit,
+    private val isReviewing: () -> Boolean,
+    private val control: (Int, Float, Float) -> String,
+    private val projectForExport: () -> Project?,
+    private val projects: Projects,
     private val status: () -> String,
     private val onChange: (String) -> Unit,
 ) {
@@ -145,7 +152,7 @@ internal class TripodMonitor(
             }
             dialog = AlertDialog.Builder(activity)
                 .setTitle("Pair Windows monitor")
-                .setMessage("Allow live preview only if this code matches the one on your PC.")
+                .setMessage("Allow the PC to view and control recording and copy project clips. Approve only if this code matches the one on your PC.")
                 .setView(digits)
                 .setNegativeButton("Decline", null)
                 .setPositiveButton("Allow") { _, _ -> accepted = true }
@@ -159,14 +166,35 @@ internal class TripodMonitor(
 
     private fun stream(client: SSLSocket) {
         val output = DataOutputStream(client.outputStream.buffered())
+        val input = DataInputStream(client.inputStream)
         val jpeg = ByteArrayOutputStream()
-        while (!stopped && client.inputStream.read() == 2) {
+        while (!stopped) {
+            val request = input.read()
+            when (request) {
+                -1 -> return
+                4 -> {
+                    val action = input.readUnsignedByte()
+                    val x = if (action == 3) input.readUnsignedShort() / 65535f else .5f
+                    val y = if (action == 3) input.readUnsignedShort() / 65535f else .5f
+                    val response = onMain { control(action, x, y) } ?: "Phone unavailable"
+                    writeText(output, response)
+                    output.flush()
+                    continue
+                }
+                5 -> {
+                    export(output)
+                    output.flush()
+                    continue
+                }
+                2, 3 -> Unit
+                else -> throw IOException("Unknown monitor request")
+            }
             val captured = CountDownLatch(1)
             var picture: Bitmap? = null
             var info = ""
             post {
                 try {
-                    if (preview.previewStreamState.value == PreviewView.StreamState.STREAMING) {
+                    if (request == 2 && !isReviewing() && preview.previewStreamState.value == PreviewView.StreamState.STREAMING) {
                         picture = runCatching { preview.bitmap }.getOrNull()
                     }
                     info = status()
@@ -184,14 +212,45 @@ internal class TripodMonitor(
                 if (scaled !== original) scaled.recycle()
                 original.recycle()
             }
-            val metadata = info.toByteArray(Charsets.UTF_8)
-            output.writeInt(metadata.size)
-            output.write(metadata)
+            writeText(output, "$info   |   CC_REMOTE_1")
             output.writeInt(jpeg.size())
             jpeg.writeTo(output)
             output.flush()
             Thread.sleep(110)
         }
+    }
+
+    private fun <T> onMain(action: () -> T): T? {
+        val task = java.util.concurrent.FutureTask<T?> { if (stopped || activity.isDestroyed) null else action() }
+        main.post(task)
+        return try {
+            task.get(2, TimeUnit.SECONDS)
+        } catch (_: java.util.concurrent.TimeoutException) {
+            task.cancel(false)
+            null
+        }
+    }
+
+    private fun export(output: DataOutputStream) {
+        val project = onMain(projectForExport)
+        val clips = if (project == null) null else runCatching { projects.clips(project) }.getOrNull()
+        val refusal = when {
+            project == null -> "Select a project and finish recording before exporting."
+            clips == null -> "The phone could not read this project."
+            clips.isEmpty() -> "There are no saved clips in this project."
+            clips.size > 10000 -> "This project exceeds the 10,000 clip export limit."
+            else -> null
+        }
+        if (refusal != null) {
+            output.writeInt(-1)
+            writeText(output, refusal)
+            return
+        }
+        checkNotNull(project)
+        checkNotNull(clips)
+        ProjectTransfer.write(output, project.name, clips.asReversed().map { clip ->
+            ExportClip(clip.name, clip.bytes) { activity.contentResolver.openInputStream(clip.uri) }
+        }) { stopped }
     }
 
     fun stop() {

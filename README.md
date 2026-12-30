@@ -1,14 +1,19 @@
+<p align="center">
+  <img src="icons/I-Studio.svg" alt="Creator Camera Studio logo" width="88" height="88">
+</p>
+
 # Creator Camera
+
+Record on Android, frame and control the camera from Windows, and copy a project's original MP4 clips over the local network.
 
 [Download Android and Windows builds](https://github.com/Darkhorse31/Creator-Camera/releases/latest) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-Creator Camera is a native Kotlin video camera for solo creators. It uses the default rear camera and records a landscape 16:9 clip to `Movies/Creator Camera`.
+## Start a project
 
-## Build and install
-
-Open the project in Android Studio with Android SDK 35 and JDK 17 or 21, or run `./gradlew assembleDebug` with a configured Android SDK. The APK is in `app/build/outputs/apk/debug/`. Run `./gradlew testDebugUnitTest lintDebug` for the orientation test and Android lint.
-
-Install the debug APK on an Android 11 or later device and grant camera and microphone permissions. Tap **Last clip** to open the most recent take. Use the Android file manager or USB file transfer to copy the MP4 to the computer running Premiere Pro.
+1. Install the APK on Android 11 or later and grant camera access. Grant microphone access for recorded audio.
+2. Tap **Create project** in the landscape viewfinder. Name the project and use the red shutter to record as many takes as needed.
+3. Open **Clips** to review recent takes. Tap the clip count for the full list. **Hide tools** and **Hide clips** make more room for the viewfinder.
+4. Tap the project name to switch between shoots. Recordings saved before project support are available in **Previous takes**. New recordings are grouped in project folders under `Movies/Creator Camera`.
 
 ## Windows monitor
 
@@ -17,16 +22,26 @@ Install the debug APK on an Android 11 or later device and grant camera and micr
 3. Compare the pairing codes. Tap **Allow** on the phone only when they match. You can now frame your shot before pressing **Record** on the phone. The PC shows **REC** and elapsed time after recording starts.
 4. Press **F11** for full screen or **Esc** to leave it. **Mirror** flips the monitor image only. Tap **PC live · Stop** on the phone to turn off sharing. Closing the PC viewer leaves the phone available to approve another connection.
 
-Install **both** 0.4.2 apps. Use **Shared Wi-Fi** for a router and **Hotspot** for a phone-hosted network. If setup fails, use **Copy connection details**. E01 means the address was unreachable, E02 means the secure handshake failed, E03 means approval or the first frame was interrupted, and E04 means a running preview stopped. A new RSA certificate is created in memory each time PC monitor starts. Never approve mismatched codes.
+Install **both** 0.5.0 apps for remote controls and project transfer. Use **Shared Wi-Fi** for a router and **Hotspot** for a phone-hosted network. If setup fails, use **Copy connection details**. E01 means the address was unreachable, E02 means the secure handshake failed, E03 means approval or the first frame was interrupted, and E04 means a running preview stopped. A new RSA certificate is created in memory each time PC monitor starts. Never approve mismatched codes.
 
 The viewer uses .NET Framework 4.8 and a local TLS connection on TCP port 49531. The displayed pairing code ties the phone certificate to a fresh challenge from the viewer. Approval expires after 45 seconds. If the PC cannot connect, check the address and avoid guest networks that isolate devices.
 
 The PC receives a reduced-size JPEG preview up to 800 pixels wide, camera status, and audio levels. The phone records the original MP4. A Wi-Fi disconnect ends monitoring and the phone can continue recording. Leaving the Android camera app stops recording and turns off sharing.
 
+### Control and transfer
+
+- After pairing, use **Record**, **Stop**, or **Center focus**. Click a point in the PC preview to focus there. A remote start uses the countdown and audio settings on Android.
+- Use **Pause preview** to suspend video on Windows while retaining the connection. **Review on phone** plays the active project's latest clip on Android. **Live camera on phone** returns to capture.
+- Stop recording and wait for saving to finish. On Windows, choose **Copy active project** and pick a destination. The Windows app copies all saved clips from the project currently selected on Android. **Open copied clips** opens the completed folder for playback or Premiere import. Preview pauses during the transfer and resumes afterward. The original clips stay on the phone.
+
+## Build from source
+
+Open the Android project in Android Studio with Android SDK 35 and JDK 17 or 21, or run `./gradlew assembleDebug`. The APK is in `app/build/outputs/apk/debug/`. Run `./gradlew testDebugUnitTest lintDebug` for Android tests and lint.
+
 To compile the Windows viewer on a PC with .NET Framework 4.8, run this command in Command Prompt from the project root.
 
 ```bat
-%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:winexe /resource:icons\I-Studio.png,Studio.png /resource:LICENSE,LICENSE /resource:THIRD_PARTY_NOTICES.md,THIRD_PARTY_NOTICES.md /win32icon:icons\I-Studio.ico /optimize+ /r:System.Drawing.dll /r:System.Windows.Forms.dll /out:CreatorMonitor.exe windows\CreatorMonitor.cs
+%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:winexe /resource:icons\I-Studio.png,Studio.png /resource:app\src\main\res\font\inter_regular.ttf,Inter-Regular.ttf /resource:app\src\main\res\font\inter_semibold.ttf,Inter-Semibold.ttf /resource:LICENSE,LICENSE /resource:THIRD_PARTY_NOTICES.md,THIRD_PARTY_NOTICES.md /win32icon:icons\I-Studio.ico /optimize+ /r:System.Drawing.dll /r:System.Windows.Forms.dll /out:CreatorMonitor.exe windows\CreatorMonitor.cs
 ```
 
 ## Capture controls
@@ -39,7 +54,7 @@ To compile the Windows viewer on a PC with .NET Framework 4.8, run this command 
 
 For a tripod shot, start with a chest-up frame in soft light and several feet between you and the wall. Tap **Bokeh OFF** to enable the effect, set blur to 35–45, and confirm **Bokeh tracking** before recording. Leave focus unlocked while moving. When no person is tracked the PC shows **Clean · looking for person**.
 
-The blur runs locally. A low-resolution frame supplies an ML Kit person mask, and OpenGL ES uses the mask to keep the subject sharp and reduce foreground color spill into the background blur. The same processing pipeline supplies the preview and the encoder.
+The blur runs locally. ML Kit identifies people, then the app keeps the primary connected subject across successive frames. OpenGL ES applies a separable Gaussian blur with an edge-aware composite. The effect fades toward the clean frame if tracking is briefly lost. The same rendered effect feeds preview and recording.
 
 ## Camera acceptance check
 
@@ -47,4 +62,4 @@ Film the same framing and lighting with the stock camera, Creator Camera in Clea
 
 ## Publishing a version
 
-Increment versionName and versionCode, test the build and commit the changes on main. Place the signed CreatorCamera-vX.Y.Z.apk and CreatorMonitor-vX.Y.Z.exe in a separate directory. Run `tools/publish.sh /absolute/build/directory "Release notes"` with GitHub CLI authenticated. This pushes main, creates a version draft and sends only the packages, notices, checksums and publication workflow to a separate builds/vX.Y.Z branch. GitHub Actions verifies the checksums and publishes the draft. Keep signing keys outside Git. Ordinary source pushes do not publish builds.
+Increment versionName and versionCode, test the build and commit the changes on main. Place the signed CreatorCamera-vX.Y.Z.apk and CreatorMonitor-vX.Y.Z.exe in a separate directory. Run `tools/publish.sh /absolute/build/directory "Release notes"` with GitHub CLI authenticated. This pushes main, creates a version draft and sends only the packages, notices, checksums and publication workflow to a separate builds/vX.Y.Z branch. GitHub Actions checks the packaged viewer on Windows, verifies the checksums and publishes the draft. Keep signing keys outside Git. Ordinary source pushes do not publish builds.

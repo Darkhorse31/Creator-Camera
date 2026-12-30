@@ -2,7 +2,6 @@ package com.creatorcamera
 
 import android.Manifest
 import android.content.ContentValues
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -111,12 +110,21 @@ class MainActivity : ComponentActivity() {
     private var fallbackMessage: String? = null
     private var audioEnabled = true
     private var takeWithAudio = false
-    private var lastClip: Uri? = null
+    private var hasProjectClips = false
     private var aeLockSupported = false
     private var awbLockSupported = false
     private var fpsRequested = false
     private var recordingAudio = false
     private lateinit var connection: TextView
+    private val projects by lazy { Projects(this) }
+    private lateinit var projectButton: TextView
+    private lateinit var clipStrip: LinearLayout
+    private lateinit var projectClips: List<Clip>
+    private lateinit var clipScroll: android.widget.HorizontalScrollView
+    private lateinit var review: android.widget.VideoView
+    private var reviewing = false
+    private val libraryWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var libraryGeneration = 0
     private lateinit var monitorButton: TextView
     private lateinit var focusStatus: TextView
     private var monitor: TripodMonitor? = null
@@ -154,7 +162,6 @@ class MainActivity : ComponentActivity() {
         timerSeconds = prefs.getInt("timer", 3)
         blur = prefs.getInt("blur", 45).coerceIn(0, 100)
         audioEnabled = prefs.getBoolean("audio", true)
-        lastClip = prefs.getString("last_clip", null)?.let(Uri::parse)
         buildScreen()
         window.insetsController?.let {
             it.hide(WindowInsets.Type.systemBars())
@@ -186,13 +193,18 @@ class MainActivity : ComponentActivity() {
             setBackgroundColor(BACKGROUND)
             setPadding(dp(10), dp(5), dp(10), dp(5))
         }
-        val header = row(Gravity.CENTER_VERTICAL)
+        val header = row(Gravity.CENTER_VERTICAL).apply {
+            background = tile(PANEL)
+            setPadding(dp(8), 0, dp(8), 0)
+        }
         header.addView(android.widget.ImageView(this).apply {
             setImageResource(R.mipmap.creator)
             contentDescription = "Creator Camera"
         }, LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(9) })
+        projectButton = button("Create project") { chooseProject() }
+        header.addView(projectButton, LinearLayout.LayoutParams(0, -1, 1.4f))
         monitorButton = button("PC monitor") { toggleMonitor() }
-        header.addView(monitorButton, LinearLayout.LayoutParams(dp(150), -1))
+        header.addView(monitorButton, LinearLayout.LayoutParams(dp(128), -1))
         focusStatus = label("Auto focus", 12, INK, true).apply { gravity = Gravity.CENTER }
         header.addView(focusStatus, LinearLayout.LayoutParams(0, -2, 1f))
         format = button("Rear camera · SDR") {
@@ -252,6 +264,17 @@ class MainActivity : ComponentActivity() {
         frame.addView(connection, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
             setMargins(dp(8), dp(8), dp(8), 0)
         })
+        review = android.widget.VideoView(this).apply {
+            visibility = View.GONE
+            setZOrderMediaOverlay(true)
+            setOnCompletionListener { closeReview() }
+            setOnErrorListener { _, _, _ ->
+                closeReview()
+                displayStatus.text = "Could not play this clip."
+                true
+            }
+        }
+        image.addView(review, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         val tools = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -334,6 +357,15 @@ class MainActivity : ComponentActivity() {
             })
         }
         val status = controls
+        val collapse = button("Hide tools") {}
+        fun expand(open: Boolean) {
+            tools.visibility = if (open) View.VISIBLE else View.GONE
+            collapse.text = if (open) "Hide tools" else "Show tools"
+            prefs.edit().putBoolean("show_tools", open).apply()
+        }
+        collapse.setOnClickListener { expand(tools.visibility != View.VISIBLE) }
+        expand(prefs.getBoolean("show_tools", true))
+        status.addView(collapse, LinearLayout.LayoutParams(dp(82), dp(42)).apply { marginEnd = dp(4) })
         displayStatus = label("Opening rear camera…", 12, MUTED)
         status.addView(displayStatus, LinearLayout.LayoutParams(0, -2, 1f))
         audioLabel = button("") {
@@ -358,8 +390,132 @@ class MainActivity : ComponentActivity() {
         }
         status.addView(audioMeter, LinearLayout.LayoutParams(dp(76), dp(5)).apply { marginStart = dp(8) })
         root.addView(status, LinearLayout.LayoutParams(-1, dp(47)).apply { topMargin = dp(3) })
+        val library = row(Gravity.CENTER_VERTICAL).apply {
+            background = tile(PANEL)
+            setPadding(dp(5), 0, dp(5), 0)
+        }
+        val collapseClips = button("Clips") {}
+        library.addView(collapseClips, LinearLayout.LayoutParams(dp(82), dp(40)))
+        clipStrip = row(Gravity.CENTER_VERTICAL)
+        clipScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(clipStrip, android.widget.FrameLayout.LayoutParams(-2, -1))
+        }
+        library.addView(clipScroll, LinearLayout.LayoutParams(0, -1, 1f))
+        fun showClips(open: Boolean) {
+            clipScroll.visibility = if (open) View.VISIBLE else View.GONE
+            library.layoutParams?.let { params ->
+                params.height = dp(if (open) 62 else 42)
+                library.layoutParams = params
+            }
+            collapseClips.text = if (open) "Hide clips" else "Clips"
+            prefs.edit().putBoolean("show_clips", open).apply()
+        }
+        collapseClips.setOnClickListener { showClips(clipScroll.visibility != View.VISIBLE) }
+        root.addView(library, LinearLayout.LayoutParams(-1, dp(42)))
+        showClips(prefs.getBoolean("show_clips", false))
         setContentView(root)
+        refreshProject()
         updateControls()
+    }
+
+    private fun chooseProject() {
+        if (recording != null || countdown != null || finishing) return
+        val items = projects.list()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Video projects")
+            .setItems(items.map { it.name }.toTypedArray()) { _, index ->
+                closeReview()
+                projects.select(items[index])
+                refreshProject()
+            }
+            .setPositiveButton("New project") { _, _ -> newProject() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun newProject() {
+        val name = android.widget.EditText(this).apply {
+            hint = "Project name"
+            setSingleLine(true)
+            filters = arrayOf(android.text.InputFilter.LengthFilter(48))
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Create video project").setView(name)
+            .setNegativeButton("Cancel", null).setPositiveButton("Create", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val title = name.text.toString().trim()
+                if (title.isEmpty()) {
+                    name.error = "Enter a project name"
+                    return@setOnClickListener
+                }
+                closeReview()
+                projects.create(title)
+                refreshProject()
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun refreshProject() {
+        val project = projects.current()
+        val generation = ++libraryGeneration
+        projectButton.text = project?.name ?: "+ Create project"
+        clipButton.text = if (reviewing) "Live camera" else "Last clip"
+        clipStrip.removeAllViews()
+        projectClips = emptyList()
+        hasProjectClips = false
+        if (project == null) {
+            clipStrip.addView(label("Create a project to group your clips.", 12, MUTED))
+            return
+        }
+        libraryWorker.execute {
+            val result = runCatching { projects.clips(project) }
+            val thumbnails = result.getOrDefault(emptyList()).take(8).map { clip ->
+                runCatching {
+                    contentResolver.loadThumbnail(clip.uri, android.util.Size(128, 72), null)
+                }.getOrNull()
+            }
+            main.execute show@{
+                if (isDestroyed || generation != libraryGeneration) return@show
+                projectClips = result.getOrDefault(emptyList())
+                hasProjectClips = projectClips.isNotEmpty()
+                updateControls()
+                val message = if (result.isFailure) "Clips unavailable" else "${projectClips.size} clips"
+                val summary = button(message) { showAllClips() }
+                summary.isEnabled = hasProjectClips
+                clipStrip.addView(summary, LinearLayout.LayoutParams(dp(82), dp(44)))
+                projectClips.take(8).forEachIndexed { index, clip ->
+                    val item = button("Clip ${projectClips.size - index}  ·  ${clipTime(clip)}") { playClip(clip.uri) }
+                    thumbnails[index]?.let { bitmap ->
+                        val glyph = android.graphics.drawable.BitmapDrawable(resources, bitmap)
+                        glyph.setBounds(0, 0, dp(62), dp(35))
+                        item.setCompoundDrawables(glyph, null, null, null)
+                        item.compoundDrawablePadding = dp(6)
+                    }
+                    clipStrip.addView(item, LinearLayout.LayoutParams(dp(148), dp(54)).apply {
+                        marginStart = dp(5)
+                    })
+                }
+            }
+        }
+    }
+
+    private fun clipTime(clip: Clip): String {
+        val seconds = clip.duration / 1000
+        return String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60)
+    }
+
+    private fun showAllClips() {
+        if (recording != null || countdown != null || finishing) return
+        val clips = projectClips
+        android.app.AlertDialog.Builder(this)
+            .setTitle(projects.current()?.name.orEmpty())
+            .setItems(clips.mapIndexed { index, clip ->
+                "Clip ${clips.size - index}   ·   ${clipTime(clip)}"
+            }.toTypedArray()) { _, index -> playClip(clips[index].uri) }
+            .setNegativeButton("Close", null).show()
     }
 
     private fun toggleMonitor() {
@@ -370,8 +526,11 @@ class MainActivity : ComponentActivity() {
         val session = TripodMonitor(this, preview, { note ->
             connection.text = note
             connection.visibility = if (note.isEmpty()) View.GONE else View.VISIBLE
-        }, {
+        }, { reviewing }, ::remoteControl, {
+            projects.current()?.takeIf { recording == null && countdown == null && !finishing }
+        }, projects, {
             val state = when {
+                reviewing -> "Reviewing clip"
                 finishing -> "Saving"
                 recordingStarted -> "REC ${time.text}"
                 recording != null -> "Starting"
@@ -383,7 +542,8 @@ class MainActivity : ComponentActivity() {
                 maskReady -> "Bokeh $blur"
                 else -> "Clean · looking for person"
             }
-            "$state   |   ${focusStatus.text}   |   $mode   |   ${format.text}   |   ${audioLabel.text}"
+            val projectName = projects.current()?.name ?: "Choose a project on Android"
+            "$state   |   $projectName   |   ${focusStatus.text}   |   $mode   |   ${format.text}   |   ${audioLabel.text}"
         }) { message ->
             if (message == "Monitor unavailable" || message == "Enable hotspot or join Wi-Fi first" || message == "Monitor cancelled") {
                 stopMonitor()
@@ -395,6 +555,40 @@ class MainActivity : ComponentActivity() {
         }
         monitor = session
         session.start()
+    }
+
+    private fun remoteControl(action: Int, x: Float, y: Float): String = when (action) {
+        1 -> when {
+            projects.current() == null -> "Create or select a project on Android first."
+            reviewing || !ready || finishing || lookChangePending -> "Switch to the live camera and wait until it is ready."
+            recording != null || countdown != null -> "A take is already active."
+            audioEnabled && !has(Manifest.permission.RECORD_AUDIO) -> "Allow microphone access on Android or turn the mic off."
+            else -> {
+                arm()
+                if (recording != null || countdown != null) "Recording requested" else displayStatus.text.toString()
+            }
+        }
+        2 -> when {
+            finishing -> "The current take is being saved."
+            countdown != null -> { cancelCountdown(); displayStatus.text = idleMessage(); "Countdown cancelled" }
+            recording != null -> { stopRecording(); "Saving take" }
+            else -> "No active take."
+        }
+        3 -> if (ready && !reviewing && countdown == null && !finishing && !lookChangePending) {
+            val px = x * preview.width
+            val py = y * preview.height
+            tappedPoint = px to py
+            focusAt(px, py, focusLocked)
+            "Focus requested"
+        } else "The live camera is unavailable."
+        4 -> if (recording != null || countdown != null || finishing || !hasProjectClips) {
+            "Finish recording and select a project with clips."
+        } else {
+            if (!reviewing) openClip()
+            "Opening latest clip on Android"
+        }
+        5 -> { closeReview(); "Live camera on Android" }
+        else -> "Unsupported camera command."
     }
 
     private fun stopMonitor() {
@@ -704,9 +898,13 @@ class MainActivity : ComponentActivity() {
             stopRecording()
             return
         }
-        if (!ready || finishing) return
+        if (!ready || finishing || reviewing) return
         if (audioEnabled && !has(Manifest.permission.RECORD_AUDIO)) {
             askForMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        if (projects.current() == null) {
+            chooseProject()
             return
         }
         arm()
@@ -759,11 +957,12 @@ class MainActivity : ComponentActivity() {
             updateControls()
             return
         }
+        val project = projects.current() ?: return
         val filename = "Take_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date()) + ".mp4"
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, filename)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Creator Camera")
+            put(MediaStore.Video.Media.RELATIVE_PATH, project.folder)
         }
         val options = MediaStoreOutputOptions.Builder(contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
             .setContentValues(values).build()
@@ -828,8 +1027,6 @@ class MainActivity : ComponentActivity() {
                     VideoRecordEvent.Finalize.ERROR_FILE_SIZE_LIMIT_REACHED,
                 ))
                 val message = if (playable) {
-                    lastClip = uri
-                    prefs.edit().putString("last_clip", uri.toString()).apply()
                     if (event.hasError()) "Partial take saved. Review before using."
                     else if (!takeWithAudio) "Silent take saved to Movies/Creator Camera."
                     else if (!recordingAudio) "Take saved. Check audio before using."
@@ -844,6 +1041,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 audioMeter.progress = 0
+                refreshProject()
                 updateControls()
                 if (fallbackAfterRecording) {
                     fallbackAfterRecording = false
@@ -872,7 +1070,8 @@ class MainActivity : ComponentActivity() {
         else "Recording clean until a person is tracked."
 
     private fun updateControls() {
-        val adjustable = ready && recording == null && countdown == null && !finishing
+        projectButton.isEnabled = recording == null && countdown == null && !finishing
+        val adjustable = !reviewing && ready && recording == null && countdown == null && !finishing
         val cameraBlur = processor != null && bokeh
         modeButton.text = if (cameraBlur) "Bokeh ON" else "Bokeh OFF"
         modeButton.isEnabled = adjustable
@@ -915,7 +1114,7 @@ class MainActivity : ComponentActivity() {
         time.setTextColor(if (recording != null) Color.WHITE else ACCENT)
         time.background = tile(if (recording != null) RED else BACKGROUND)
         recordButton.isEnabled = !has(Manifest.permission.CAMERA) ||
-            (!finishing && (recording != null || countdown != null || previewRetry || (ready && !lookChangePending)))
+            (!reviewing && !finishing && (recording != null || countdown != null || previewRetry || (ready && !lookChangePending)))
         focusButton.text = if (focusLocked) "Unlock" else "Lock focus"
         lockButton.text = if (lookLocked) "Look locked" else when {
             aeLockSupported && awbLockSupported -> "Lock AE/WB"
@@ -933,10 +1132,10 @@ class MainActivity : ComponentActivity() {
         compareButton.visibility = showBlur
         blurSlider.visibility = showBlur
         blurLabel.visibility = showBlur
-        focusButton.isEnabled = ready && countdown == null && !finishing && !lookChangePending
+        focusButton.isEnabled = !reviewing && ready && countdown == null && !finishing && !lookChangePending
         lockButton.isEnabled = adjustable && !lookChangePending && (aeLockSupported || awbLockSupported)
         timerButton.isEnabled = adjustable
-        clipButton.isEnabled = lastClip != null && countdown == null && recording == null && !finishing
+        clipButton.isEnabled = (reviewing || hasProjectClips) && countdown == null && recording == null && !finishing
         blurLabel.text = if (cameraBlur) "Blur $blur" else "Blur"
         blurSlider.isEnabled = adjustable && cameraBlur
         compareButton.isEnabled = adjustable && cameraBlur && blur > 0
@@ -945,13 +1144,34 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openClip() {
-        val clip = lastClip ?: return
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(clip, "video/mp4")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-        } catch (_: Exception) {
-            displayStatus.text = "Open the take from Movies/Creator Camera."
+        if (reviewing) {
+            closeReview()
+            return
         }
+        val clip = projectClips.firstOrNull()
+        if (clip == null) displayStatus.text = "No saved clips in this project."
+        else playClip(clip.uri)
+    }
+
+    private fun playClip(uri: Uri) {
+        if (recording != null || finishing || countdown != null) return
+        reviewing = true
+        review.visibility = View.VISIBLE
+        guides.visibility = View.GONE
+        review.setVideoURI(uri)
+        review.start()
+        clipButton.text = "Live camera"
+        updateControls()
+    }
+
+    private fun closeReview() {
+        if (!reviewing) return
+        reviewing = false
+        review.stopPlayback()
+        review.visibility = View.GONE
+        guides.visibility = View.VISIBLE
+        clipButton.text = "Last clip"
+        updateControls()
     }
 
     override fun onStart() {
@@ -960,6 +1180,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        closeReview()
         stopMonitor()
         ready = false
         preview.removeCallbacks(previewWatchdog)
@@ -977,6 +1198,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        libraryWorker.shutdownNow()
         preview.removeCallbacks(previewWatchdog)
         val bound = listOfNotNull(finder, video)
         if (bound.isNotEmpty()) provider?.unbind(*bound.toTypedArray())
@@ -997,7 +1219,7 @@ class MainActivity : ComponentActivity() {
         text = value
         textSize = size.toFloat()
         setTextColor(color)
-        if (bold) setTypeface(typeface, Typeface.BOLD)
+        typeface = resources.getFont(if (bold) R.font.inter_semibold else R.font.inter_regular)
         includeFontPadding = false
     }
 
