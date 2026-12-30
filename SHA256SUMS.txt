@@ -1,0 +1,4 @@
+37b858fa6fddff72e6b40d9a8300d6cd9525d833935e2a799438a8c10595e013 *CreatorCamera-v0.7.0.apk
+c9a61cff9c484718e0cece17ecdfa4598d343ba4e287c49144d4f0b8d0c1bf9f *CreatorCamera-v0.7.0.zip
+1c1e882be93fd4abe95b5258e0afb905288aa870d5bfedd3401411f3e010a623 *CreatorMonitor-Windows-v0.7.0.zip
+06f3de55a56c3f2dcd930b10fffc9ab69fcf02db80e565b6c3a2d1a7f83c01a4 *CreatorMonitor-v0.7.0.exe
