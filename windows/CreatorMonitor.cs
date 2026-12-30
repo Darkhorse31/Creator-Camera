@@ -84,8 +84,11 @@ internal static class MonitorProtocol
                     {
                         if (command.Destination != null)
                         {
-                            tls.WriteByte(5);
+                            bool selected = command.Action == 6;
+                            tls.WriteByte(selected ? (byte)6 : (byte)5);
                             var folder = ReceiveProject(reader, command.Destination, feedback);
+                            // Confirm only after ReceiveProject has committed the entire folder.
+                            if (folder != null && selected) tls.WriteByte(7);
                             if (folder != null && saved != null) saved(folder);
                         }
                         else
@@ -203,6 +206,7 @@ internal sealed class CreatorMonitor : Form
     private volatile bool previewEnabled = true;
     private bool remoteAvailable;
     private bool transferring;
+    private int selectedCount;
     private string lastExport;
     private string remoteNotice;
     private DateTime noticeUntil;
@@ -351,7 +355,7 @@ internal sealed class CreatorMonitor : Form
     {
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         SuspendLayout();
-        Text = "Creator Camera   /   Studio Monitor   0.6.0";
+        Text = "Creator Camera   /   Studio Monitor   0.7.0";
         AutoScaleDimensions = new SizeF(96f,96f);
         AutoScaleMode = AutoScaleMode.Dpi;
         BackColor = dark;
@@ -543,6 +547,7 @@ internal sealed class CreatorMonitor : Form
             pending = null;
         }
         remoteAvailable = transferring = false;
+        selectedCount = 0;
         remoteControls.Visible = false;
         previewEnabled = true;
         previewToggle.Text = "Pause preview";
@@ -603,12 +608,15 @@ internal sealed class CreatorMonitor : Form
 
     private void ChooseExportFolder()
     {
+        int count = selectedCount;
         using (var picker = new FolderBrowserDialog())
         {
-            picker.Description = "Choose where to save all clips in the active project on Android.";
+            picker.Description = count > 0
+                ? String.Format("Save {0} selected clips from Android to this folder.", count)
+                : "Choose where to save all clips in the active project on Android.";
             picker.ShowNewFolderButton = true;
             if (picker.ShowDialog(this) == DialogResult.OK)
-                Queue(new MonitorRequest(0, destination: picker.SelectedPath));
+                Queue(new MonitorRequest(count > 0 ? (byte)6 : (byte)0, destination: picker.SelectedPath));
         }
     }
 
@@ -635,6 +643,7 @@ internal sealed class CreatorMonitor : Form
         phonePreview.Enabled = !transferring && !taking && !saving;
         phonePreview.Text = reviewing ? "Live camera on phone" : "Review on phone";
         previewToggle.Enabled = !transferring;
+        export.Text = selectedCount > 0 ? String.Format("Copy selected ({0})", selectedCount) : "Copy active project";
         export.Enabled = !transferring && !taking && !saving;
         openExport.Enabled = lastExport != null;
         playCopy.Enabled = lastExport != null;
@@ -659,6 +668,16 @@ internal sealed class CreatorMonitor : Form
                     if (remoteAvailable)
                     {
                         info = info.Substring(0, info.Length - MonitorProtocol.RemoteMarker.Length);
+                        const string marker = "   |   CC_PICK_";
+                        int position = info.LastIndexOf(marker, StringComparison.Ordinal);
+                        selectedCount = 0;
+                        int count;
+                        if (position >= 0 && Int32.TryParse(info.Substring(position + marker.Length), out count)
+                            && count > 0 && count <= 10000)
+                        {
+                            selectedCount = count;
+                            info = info.Substring(0, position);
+                        }
                         if (transferring) transferring = false;
                         remoteControls.Visible = true;
                         UpdateRemoteButtons(info.StartsWith("REC ") || info.StartsWith("Countdown ") ||
@@ -730,7 +749,7 @@ internal sealed class CreatorMonitor : Form
                     Disconnect(help[stage]);
                     Screen("CONNECTION   /   E0" + (stage+1), titles[stage], help[stage]);
                     phase.ForeColor = Color.Salmon;
-                    diagnostic = "Monitor 0.6.0 | " + titles[stage] + " | " + ip + ":49531 | " + cause.GetType().Name + " | " + cause.Message;
+                    diagnostic = "Monitor 0.7.0 | " + titles[stage] + " | " + ip + ":49531 | " + cause.GetType().Name + " | " + cause.Message;
                     copy.Text = "Copy connection details";
                     copy.Visible = true;
                     status.Text = failedTransfer ? "Project copy interrupted. Reconnect and retry." :

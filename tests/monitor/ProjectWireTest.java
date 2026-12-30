@@ -57,7 +57,18 @@ class ProjectWireTest {
                 expect(in.read() == 3, "Preview after successful copy");
                 frame(out);
 
-                expect(in.read() == 5, "Third export");
+                expect(in.read() == 6, "Selected export");
+                List<Integer> progress = new ArrayList<>();
+                ProjectTransfer.INSTANCE.write(out, "Selected takes", Collections.singletonList(
+                    new ExportClip("Scene_2_Take_3.mp4", second.length, () -> new ByteArrayInputStream(second))),
+                    value -> { progress.add(value); return kotlin.Unit.INSTANCE; }, () -> false);
+                out.flush();
+                expect(progress.equals(Collections.singletonList(99)), "Wait for the viewer before showing 100%");
+                expect(in.read() == 7, "Windows confirmed the selected folder");
+                expect(in.read() == 3, "Preview after selected copy");
+                frame(out);
+
+                expect(in.read() == 5, "Interrupted export");
                 try {
                     ProjectTransfer.INSTANCE.write(out, "Interrupted", Collections.singletonList(
                         new ExportClip("Interrupted clip.mp4", 100, () -> new ByteArrayInputStream(second))), () -> false);

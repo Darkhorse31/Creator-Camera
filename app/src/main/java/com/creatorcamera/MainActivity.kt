@@ -23,7 +23,6 @@ import android.util.Log
 import android.util.Range
 import android.util.Rational
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -33,6 +32,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.camera2.interop.Camera2CameraControl
@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
     private var lookChangePending = false
     private var focusLocked = false
     private var timerSeconds = 3
-    private var blur = 45
+    private var blur = 35
     private var bokeh = false
     private var supports4K = false
     private var prefer4K = false
@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
     private var fallbackMessage: String? = null
     private var audioEnabled = true
     private var takeWithAudio = false
-    private var hasProjectClips = false
+    private val hasProjectClips get() = projectClips.isNotEmpty()
     private var aeLockSupported = false
     private var awbLockSupported = false
     private var fpsRequested = false
@@ -120,12 +120,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var projectButton: TextView
     private lateinit var projectList: LinearLayout
     private lateinit var createVideo: TextView
-    private lateinit var addClip: TextView
     private lateinit var snapshot: TextView
     private lateinit var clipStrip: LinearLayout
     private lateinit var projectClips: List<Clip>
-    private lateinit var clipToggle: TextView
-    private lateinit var shutterLabel: TextView
     private lateinit var formatDescription: String
     private lateinit var review: android.widget.VideoView
     private var reviewing = false
@@ -166,7 +163,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         timerSeconds = prefs.getInt("timer", 3)
-        blur = prefs.getInt("blur", 45).coerceIn(0, 100)
+        blur = prefs.getInt("blur", 35).coerceIn(0, 100)
         audioEnabled = prefs.getBoolean("audio", true)
         buildScreen()
         window.insetsController?.let {
@@ -193,74 +190,73 @@ class MainActivity : ComponentActivity() {
         else askForCamera.launch(Manifest.permission.CAMERA)
     }
 
-    private fun buildScreen() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(BACKGROUND)
-            setPadding(dp(10), dp(5), dp(10), dp(5))
-        }
-        val compact = resources.configuration.screenHeightDp <= 416
-        val wide = resources.configuration.screenWidthDp >= 800
-        val header = row(Gravity.CENTER_VERTICAL)
-        header.addView(android.widget.ImageView(this).apply {
-            setImageResource(R.mipmap.creator)
-            contentDescription = "Creator Camera"
-        }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) })
-        if (wide) header.addView(label("Camera Studio", 16, INK, true), headerAction(146))
-        val videos = button("Videos") {}
-        header.addView(videos, headerAction(72))
-        val project = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(4), dp(10), dp(4))
-            background = controlBackground(SURFACE)
-        }
-        project.addView(label("RECORD / VIDEO PROJECT", 10, MUTED, true).apply { letterSpacing = .08f })
-        projectButton = label("Create project", 13, INK, true).apply {
-            setSingleLine(true)
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            isFocusable = true
-            setOnClickListener { chooseProject() }
-        }
-        project.setOnClickListener { if (projectButton.isEnabled) chooseProject() }
-        project.addView(projectButton, LinearLayout.LayoutParams(-1, 0, 1f))
-        header.addView(project, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = dp(10) })
-        monitorButton = button("PC monitor") { toggleMonitor() }.apply { icon(R.drawable.ic_monitor) }
-        header.addView(monitorButton, headerAction(112))
-        val toolsToggle = button("Tools") {}
-        header.addView(toolsToggle, headerAction(68))
-        clipToggle = button("Clips") {}
-        header.addView(clipToggle, headerAction(84))
-        root.addView(header, LinearLayout.LayoutParams(-1, dp(48)))
+    private enum class Sheet { TOOLS, PROJECTS, CLIPS }
+    private lateinit var overlay: FrameLayout
+    private lateinit var toolsCard: View
+    private lateinit var projectCard: View
+    private lateinit var clipsCard: View
+    private lateinit var projectTitle: TextView
+    private lateinit var sceneAction: TextView
+    private lateinit var sendButton: TextView
+    private lateinit var syncLabel: TextView
+    private lateinit var syncProgress: ProgressBar
+    private lateinit var reviewStrip: LinearLayout
+    private lateinit var clipImage: android.widget.ImageView
+    private lateinit var dock: LinearLayout
+    private lateinit var rail: LinearLayout
+    private lateinit var header: LinearLayout
+    private lateinit var status: LinearLayout
+    private lateinit var blurSwitch: TextView
+    private lateinit var quickBlur: TextView
+    private lateinit var rate: TextView
+    private val picks = linkedSetOf<Uri>()
+    private var shown: Sheet? = null
+    private var linked = false
+    private var loadingClips = false
+    private var scene = Scene(1, "Setup")
+    private var nextTake = 1
+    private var syncMessage = ""
 
-        val body = row(Gravity.CENTER_VERTICAL)
-        val frame = FrameLayout(this).apply {
-            background = tile(SURFACE)
-            clipToOutline = true
-        }
+    private fun place(parent: FrameLayout, view: View, width: Int, height: Int, anchor: Int,
+                      side: Int = 0, vertical: Int = 0) {
+        parent.addView(view, FrameLayout.LayoutParams(
+            if (width < 0) width else dp(width), if (height < 0) height else dp(height), anchor
+        ).apply {
+            if (anchor and Gravity.HORIZONTAL_GRAVITY_MASK == Gravity.LEFT) leftMargin = dp(side)
+            else if (anchor and Gravity.HORIZONTAL_GRAVITY_MASK == Gravity.RIGHT) rightMargin = dp(side)
+            if (anchor and Gravity.VERTICAL_GRAVITY_MASK == Gravity.BOTTOM) bottomMargin = dp(vertical)
+            else topMargin = dp(vertical)
+        })
+    }
+
+    private fun stack() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun buildScreen() {
+        val root = FrameLayout(this).apply { setBackgroundColor(BACKGROUND) }
+        val compact = resources.configuration.screenHeightDp <= 360
+        val wide = resources.configuration.screenWidthDp >= 800
+        val margin = if (wide) 24 else 12
+        val top = if (compact) 6 else 12
+        val image = FrameLayout(this)
+        root.addView(image, FrameLayout.LayoutParams(-1, -1))
+        var downY = 0f
         preview = PreviewView(this).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-            scaleType = PreviewView.ScaleType.FIT_CENTER
+            scaleType = PreviewView.ScaleType.FILL_CENTER
             contentDescription = "Camera preview. Tap to set a focus point."
             setOnTouchListener { view, event ->
-                if (event.actionMasked == MotionEvent.ACTION_UP) {
-                    view.performClick()
-                    tappedPoint = event.x to event.y
-                    focusAt(event.x, event.y, focusLocked)
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> downY = event.y
+                    MotionEvent.ACTION_UP -> {
+                        view.performClick()
+                        if (downY - event.y > dp(54)) toggleSheet(Sheet.CLIPS)
+                        else {
+                            tappedPoint = event.x to event.y
+                            focusAt(event.x, event.y, focusLocked)
+                        }
+                    }
                 }
                 true
-            }
-        }
-        val image = FrameLayout(this).apply {
-            background = tile(Color.BLACK)
-            clipToOutline = true
-        }
-        frame.addView(image, FrameLayout.LayoutParams(1, 1, Gravity.CENTER))
-        frame.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
-            val width = minOf(right - left, (bottom - top) * 16 / 9)
-            val height = width * 9 / 16
-            if (width > 0 && height > 0 && (image.layoutParams.width != width || image.layoutParams.height != height)) {
-                image.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.CENTER)
             }
         }
         image.addView(preview, FrameLayout.LayoutParams(-1, -1))
@@ -277,9 +273,6 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(8), dp(5), dp(8), dp(5))
             visibility = View.GONE
         }
-        image.addView(time, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT).apply {
-            setMargins(dp(8), dp(8), dp(8), 0)
-        })
         connection = label("", 13, INK, true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(9), dp(12), dp(9))
@@ -287,9 +280,6 @@ class MainActivity : ComponentActivity() {
             visibility = View.GONE
             setOnClickListener { visibility = View.GONE }
         }
-        frame.addView(connection, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
-            setMargins(dp(8), dp(8), dp(8), 0)
-        })
         review = android.widget.VideoView(this).apply {
             visibility = View.GONE
             setZOrderMediaOverlay(true)
@@ -301,80 +291,32 @@ class MainActivity : ComponentActivity() {
             }
         }
         image.addView(review, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-        val rail = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = tile(SURFACE)
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+        modeButton = button("Bokeh") { toggleBlur() }.apply {
+            icon(R.drawable.ic_blur)
+            textSize = 11f
         }
-        modeButton = button("Clean") {
-            if (!bokeh && blur == 0) {
-                blur = 45
-                blurSlider.progress = blur
-            }
-            prefs.edit().putBoolean("bokeh", !bokeh).putInt("blur", blur).apply()
-            bind(!bokeh)
-        }.apply { icon(R.drawable.ic_blur) }
         recordButton = button("Record") { recordAction() }
-        shutterLabel = label("Record", 12, INK, true).apply {
-            gravity = Gravity.CENTER
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        clipButton = button("Last clip") { openClip() }.apply { icon(R.drawable.ic_clip) }
         snapshot = button("Snapshot") { saveSnapshot() }
-        val dockActionHeight = dp(if (compact) 34 else 44)
-        rail.addView(modeButton, LinearLayout.LayoutParams(-1, dockActionHeight))
-        val shutterSize = dp(if (compact) 52 else 64)
-        rail.addView(recordButton, LinearLayout.LayoutParams(shutterSize, shutterSize).apply {
-            topMargin = dp(if (compact) 4 else 6)
-            bottomMargin = dp(if (compact) 4 else 0)
-        })
-        rail.addView(shutterLabel, LinearLayout.LayoutParams(-1, dp(23)))
-        if (compact) shutterLabel.visibility = View.GONE
-        rail.addView(clipButton, LinearLayout.LayoutParams(-1, dockActionHeight))
-        if (!compact) rail.addView(snapshot, LinearLayout.LayoutParams(-1, dp(38)).apply {
-            topMargin = dp(4)
-        })
-        val library = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = tile(SURFACE)
-            setPadding(dp(5), dp(5), dp(5), dp(5))
+        clipButton = button("") { if (reviewing) closeReview() else toggleSheet(Sheet.CLIPS) }.apply {
+            setPadding(0, 0, 0, 0)
+            setTextColor(Color.WHITE)
+            setTextSize(11f)
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            setShadowLayer(5f, 0f, 1f, Color.BLACK)
         }
-        createVideo = button("+ Create Video") { newProject() }.apply {
-            background = controlBackground(ACCENT)
+        projectButton = button("Create project") { toggleSheet(Sheet.PROJECTS) }.apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        }
+        monitorButton = button("PC monitor") { toggleMonitor() }.apply { icon(R.drawable.ic_monitor) }
+        projectList = stack()
+        createVideo = button("+ Create Project") { newProject() }.apply {
+            background = controlBackground(ACCENT, ACCENT)
             setTextColor(Color.BLACK)
         }
-        library.addView(createVideo, LinearLayout.LayoutParams(-1, dp(40)))
-        library.addView(label("My Videos", 12, ACCENT, true).apply {
-            gravity = Gravity.CENTER_VERTICAL
-        }, LinearLayout.LayoutParams(-1, dp(30)))
-        projectList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        library.addView(android.widget.ScrollView(this).apply { addView(projectList) },
-            LinearLayout.LayoutParams(-1, 0, 1f))
-        body.addView(library, LinearLayout.LayoutParams(dp(if (wide) 176 else 122), -1).apply {
-            marginEnd = dp(6)
-        })
-        val tools = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-        }
-        val toolsPanel = android.widget.ScrollView(this).apply {
-            background = tile(SURFACE)
-            addView(tools)
-        }
-        body.addView(toolsPanel, LinearLayout.LayoutParams(dp(if (wide) 140 else 118), -1).apply {
-            marginEnd = dp(6)
-        })
-        body.addView(frame, LinearLayout.LayoutParams(0, -1, 1f))
-        body.addView(android.widget.ScrollView(this).apply {
-            isFillViewport = true
-            addView(rail)
-        }, LinearLayout.LayoutParams(dp(114), -1).apply { marginStart = dp(8) })
-        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f).apply {
-            topMargin = dp(8)
-            bottomMargin = dp(4)
-        })
-
+        sceneAction = button("+ New Scene") { newScene() }
+        projectTitle = button("Projects") { chooseProject() }
+        clipStrip = row(Gravity.CENTER_VERTICAL)
+        reviewStrip = row(Gravity.CENTER_VERTICAL)
         focusButton = button("Focus") {
             val tap = tappedPoint?.takeIf { SystemClock.elapsedRealtime() < manualUntil }
             focusAt(tap?.first ?: (preview.width / 2f), tap?.second ?: (preview.height / 2f), !focusLocked)
@@ -386,6 +328,7 @@ class MainActivity : ComponentActivity() {
             gridButton.text = if (guides.grid) "Grid on" else "Grid off"
             gridButton.selectedTile(guides.grid)
             guides.invalidate()
+            updateControls()
         }
         timerButton = button("") {
             timerSeconds = when (timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 }
@@ -402,6 +345,7 @@ class MainActivity : ComponentActivity() {
                 override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
                 override fun onStopTrackingTouch(seekBar: SeekBar) {
                     prefs.edit().putInt("blur", blur).apply()
+                    if (blur > 0 && !bokeh && modeButton.isEnabled) toggleBlur()
                 }
                 override fun onProgressChanged(seekBar: SeekBar, value: Int, user: Boolean) {
                     if (!user) return
@@ -411,25 +355,13 @@ class MainActivity : ComponentActivity() {
                 }
             })
         }
-        listOf(gridButton to R.drawable.ic_grid, focusButton to R.drawable.ic_focus,
-            lockButton to R.drawable.ic_lock, timerButton to R.drawable.ic_timer).forEach { (control, icon) ->
-            control.icon(icon)
-            tools.addView(control, LinearLayout.LayoutParams(-1, dp(if (compact) 34 else 42)).apply {
-                bottomMargin = dp(3)
-            })
-        }
         compareButton.setOnClickListener {
             processor?.let {
                 it.compare = !it.compare
                 compareButton.text = if (it.compare) "Show bokeh" else "Compare"
                 compareButton.selectedTile(it.compare)
+                updateControls()
             }
-        }
-        if (compact) tools.addView(snapshot, LinearLayout.LayoutParams(-1, dp(40)))
-        tools.addView(compareButton, LinearLayout.LayoutParams(-1, dp(40)))
-
-        val status = row(Gravity.CENTER_VERTICAL).apply {
-            setPadding(dp(4), 0, 0, 0)
         }
         formatDescription = "SDR"
         format = button("SDR") {
@@ -437,13 +369,11 @@ class MainActivity : ComponentActivity() {
             compatibilityMode = false
             bind(false)
         }.apply { background = null }
-        status.addView(format, LinearLayout.LayoutParams(dp(72), -1))
         focusStatus = label("Auto focus", 11, MUTED, true).apply {
             setSingleLine(true)
             ellipsize = android.text.TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_VERTICAL
         }
-        status.addView(focusStatus, LinearLayout.LayoutParams(dp(if (wide) 118 else 84), -1).apply { marginStart = dp(4) })
         displayStatus = label("Opening rear camera…", 12, MUTED).apply {
             setSingleLine(true)
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -454,7 +384,6 @@ class MainActivity : ComponentActivity() {
                     .setPositiveButton("Close", null).show()
             }
         }
-        status.addView(displayStatus, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(8) })
         audioLabel = button("Mic") {
             if (!audioEnabled && !has(Manifest.permission.RECORD_AUDIO)) {
                 askForMicrophone.launch(Manifest.permission.RECORD_AUDIO)
@@ -464,9 +393,6 @@ class MainActivity : ComponentActivity() {
                 updateControls()
             }
         }.apply { icon(R.drawable.ic_mic) }
-        status.addView(blurLabel, LinearLayout.LayoutParams(dp(56), -1))
-        status.addView(blurSlider, LinearLayout.LayoutParams(dp(if (wide) 145 else 92), -1))
-        status.addView(audioLabel, LinearLayout.LayoutParams(dp(108), -1).apply { marginStart = dp(6) })
         audioMeter = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progressTintList = ColorStateList.valueOf(ACCENT)
@@ -474,46 +400,185 @@ class MainActivity : ComponentActivity() {
             contentDescription = "Microphone peak"
             visibility = View.GONE
         }
-        status.addView(audioMeter, LinearLayout.LayoutParams(dp(52), dp(4)).apply { marginStart = dp(6) })
-        root.addView(status, LinearLayout.LayoutParams(-1, dp(44)))
-
-        clipStrip = row(Gravity.CENTER_VERTICAL).apply { setPadding(dp(6), 0, dp(6), 0) }
-        val clipsPanel = row(Gravity.CENTER_VERTICAL).apply { background = tile(SURFACE) }
-        addClip = button("+ Add Clip") { recordAction() }
-        clipsPanel.addView(addClip, headerAction(90))
-        clipsPanel.addView(scrollTray(clipStrip), LinearLayout.LayoutParams(0, -1, 1f))
-        root.addView(clipsPanel, trayParams(if (compact) 58 else 72))
-        fun panel(toggle: TextView, view: View, name: String) {
-            fun expand(open: Boolean) {
-                view.visibility = if (open) View.VISIBLE else View.GONE
-                toggle.selectedTile(open)
-                toggle.contentDescription = (if (open) "Hide " else "Show ") + name
-            }
-            val preference = "expanded_$name"
-            toggle.setOnClickListener {
-                val open = view.visibility != View.VISIBLE
-                expand(open)
-                prefs.edit().putBoolean(preference, open).apply()
-            }
-            expand(prefs.getBoolean(preference, false))
+        val overlayColor = 0xDA18191E.toInt()
+        header = row(Gravity.CENTER_VERTICAL)
+        projectButton.background = tile(overlayColor)
+        projectButton.setPadding(dp(12), 0, dp(12), 0)
+        header.addView(projectButton, LinearLayout.LayoutParams(dp(if (wide) 206 else 174), dp(38)))
+        header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        monitorButton.background = tile(overlayColor)
+        header.addView(monitorButton, headerAction(if (wide) 168 else 146))
+        toolsIcon = button("") { toggleSheet(Sheet.TOOLS) }.apply {
+            contentDescription = "Show camera tools"
+            icon(R.drawable.ic_settings)
+            compoundDrawablePadding = 0
+            background = tile(overlayColor)
         }
-        panel(videos, library, "video projects")
-        panel(toolsToggle, toolsPanel, "camera tools")
-        panel(clipToggle, clipsPanel, "project clips")
+        header.addView(toolsIcon, headerAction(44))
+        place(root, header, -1, 44, Gravity.TOP or Gravity.LEFT, margin, top)
+        header.setPadding(0, 0, dp(margin), 0)
+
+        rail = stack().apply {
+            background = tile(overlayColor)
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+        }
+        listOf(gridButton to R.drawable.ic_grid, focusButton to R.drawable.ic_focus,
+            lockButton to R.drawable.ic_lock, timerButton to R.drawable.ic_timer).forEach { (source, glyph) ->
+            val shortcut = button("") { source.performClick() }.apply {
+                icon(glyph)
+                setPadding(dp(11), 0, 0, 0)
+                background = null
+                contentDescription = source.text
+            }
+            rail.addView(shortcut, LinearLayout.LayoutParams(dp(38), dp(if (compact) 39 else 45)))
+        }
+        place(root, rail, -2, -2, Gravity.LEFT or Gravity.CENTER_VERTICAL, margin)
+        dock = stack().apply { gravity = Gravity.CENTER }
+        val small = if (compact) 36 else 42
+        dock.addView(modeButton, LinearLayout.LayoutParams(-1, dp(small)))
+        val diameter = dp(if (compact) 64 else 76)
+        dock.addView(recordButton, LinearLayout.LayoutParams(diameter, diameter).apply {
+            topMargin = dp(14)
+            bottomMargin = dp(14)
+        })
+        val thumb = FrameLayout(this).apply {
+            background = controlBackground(overlayColor)
+            clipToOutline = true
+        }
+        clipImage = android.widget.ImageView(this).apply {
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            setImageResource(R.drawable.ic_clip)
+        }
+        thumb.addView(clipImage, FrameLayout.LayoutParams(-1, -1))
+        thumb.addView(clipButton, FrameLayout.LayoutParams(-1, -1))
+        dock.addView(thumb, LinearLayout.LayoutParams(dp(60), dp(48)))
+        place(root, dock, 118, -2, Gravity.RIGHT or Gravity.CENTER_VERTICAL, margin)
+
+        val details = row(Gravity.CENTER_VERTICAL).apply {
+            background = tile(overlayColor)
+            setPadding(dp(3), 0, dp(9), 0)
+        }
+        details.addView(format, LinearLayout.LayoutParams(dp(68), -1))
+        rate = label("Auto fps", 11, INK, true).apply { gravity = Gravity.CENTER }
+        details.addView(rate, LinearLayout.LayoutParams(dp(58), -1))
+        details.addView(audioLabel, LinearLayout.LayoutParams(dp(110), -1))
+        details.addView(audioMeter, LinearLayout.LayoutParams(dp(36), dp(4)))
+        quickBlur = label("Clean Cam", 11, INK, true).apply {
+            gravity = Gravity.CENTER
+            setOnClickListener { toggleSheet(Sheet.TOOLS) }
+        }
+        details.addView(quickBlur, LinearLayout.LayoutParams(dp(88), -1))
+        status = row(Gravity.CENTER_VERTICAL)
+        status.addView(details, LinearLayout.LayoutParams(-2, -1))
+        displayStatus.setTextColor(INK)
+        displayStatus.background = tile(overlayColor)
+        displayStatus.setPadding(dp(10), 0, dp(10), 0)
+        status.addView(displayStatus, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(6) })
+        status.setPadding(0, 0, dp(margin), 0)
+        place(root, status, -1, 38, Gravity.BOTTOM or Gravity.LEFT, margin, top)
+
+        overlay = FrameLayout(this).apply {
+            visibility = View.GONE
+            setBackgroundColor(0x38000000)
+            setOnClickListener { showSheet(null) }
+        }
+        root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        val column = stack().apply {
+            setPadding(dp(12), dp(6), dp(12), dp(8))
+        }
+        fun heading(title: String) {
+            column.addView(label(title, 12, MUTED, true).apply { gravity = Gravity.CENTER_VERTICAL },
+                LinearLayout.LayoutParams(-1, dp(if (compact) 24 else 30)))
+        }
+        fun pair(first: View, second: View) {
+            val line = row(Gravity.CENTER_VERTICAL)
+            line.addView(first, LinearLayout.LayoutParams(0, -1, 1f))
+            line.addView(second, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(6) })
+            column.addView(line, LinearLayout.LayoutParams(-1, dp(if (compact) 36 else 40)).apply { bottomMargin = dp(4) })
+        }
+        val toolsHeader = row(Gravity.CENTER_VERTICAL)
+        toolsHeader.addView(label("Camera Setup", 12, MUTED, true), LinearLayout.LayoutParams(0, -2, 1f))
+        toolsHeader.addView(button("×") { showSheet(null) }.apply {
+            contentDescription = "Hide camera tools"
+            background = null
+            textSize = 21f
+        }, headerAction(44))
+        column.addView(toolsHeader, LinearLayout.LayoutParams(-1, dp(40)))
+        listOf(gridButton to R.drawable.ic_grid, focusButton to R.drawable.ic_focus,
+            lockButton to R.drawable.ic_lock, timerButton to R.drawable.ic_timer).forEach { (source, glyph) ->
+            source.icon(glyph)
+            source.textSize = 11f
+        }
+        pair(gridButton, focusButton)
+        pair(lockButton, timerButton)
+        heading("Capture Options")
+        pair(snapshot, button("16:9  ·  Resolution") {
+            if (format.isEnabled) format.performClick()
+            else android.widget.Toast.makeText(this, formatDescription, android.widget.Toast.LENGTH_SHORT).show()
+        })
+        heading("Software Blur")
+        blurSwitch = button("Bokeh") { modeButton.performClick() }
+        pair(blurSwitch, compareButton)
+        blurSlider.progressTintList = ColorStateList.valueOf(ACCENT)
+        blurSlider.thumbTintList = ColorStateList.valueOf(Color.WHITE)
+        val sliderRow = row(Gravity.CENTER_VERTICAL)
+        sliderRow.addView(blurLabel, LinearLayout.LayoutParams(dp(68), -1))
+        sliderRow.addView(blurSlider, LinearLayout.LayoutParams(0, -1, 1f))
+        column.addView(sliderRow, LinearLayout.LayoutParams(-1, dp(38)))
+        column.addView(focusStatus, LinearLayout.LayoutParams(-1, dp(24)))
+        toolsCard = android.widget.ScrollView(this).apply {
+            background = tile(0xEF191A20.toInt())
+            isClickable = true
+            addView(column)
+        }
+        place(overlay, toolsCard, if (wide) 336 else 290, -2, Gravity.LEFT or Gravity.TOP, margin, top)
+        (toolsCard.layoutParams as FrameLayout.LayoutParams).bottomMargin = dp(top)
+        val projectPanel = stack().apply {
+            isClickable = true
+            background = tile(0xF51C1D22.toInt())
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+        }
+        val projectActions = row(Gravity.CENTER_VERTICAL)
+        projectActions.addView(projectTitle, LinearLayout.LayoutParams(0, -1, 1f))
+        projectActions.addView(sceneAction, headerAction(105))
+        projectActions.addView(createVideo, headerAction(128))
+        projectPanel.addView(projectActions, LinearLayout.LayoutParams(-1, dp(44)))
+        projectPanel.addView(android.widget.ScrollView(this).apply { addView(projectList) },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        projectCard = projectPanel
+        place(overlay, projectCard, minOf(590, resources.configuration.screenWidthDp - 146), -2,
+            Gravity.LEFT or Gravity.TOP, margin, top + 48)
+        (projectCard.layoutParams as FrameLayout.LayoutParams).bottomMargin = dp(8)
+        clipsCard = buildClips()
+        overlay.addView(clipsCard, FrameLayout.LayoutParams(-1, -1))
+        // Keep the active project pill and shutter reachable while tuning the shot.
+        header.bringToFront()
+        dock.bringToFront()
+        root.addView(connection, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
+            setMargins(dp(12), dp(54), dp(12), 0)
+        })
+        place(root, time, -2, -2, Gravity.CENTER_HORIZONTAL or Gravity.TOP, 0, top + 4)
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() {
+                if (reviewing) closeReview() else showSheet(null)
+            }
+        }.also { backHandler = it })
         setContentView(root)
         refreshProject()
         updateControls()
     }
 
     private fun chooseProject() {
-        if (recording != null || countdown != null || finishing) return
+        if (!projectButton.isEnabled) return
         val items = projects.list()
         android.app.AlertDialog.Builder(this)
             .setTitle("Video projects")
             .setItems(items.map { it.name }.toTypedArray()) { _, index ->
+                if (!projectButton.isEnabled) return@setItems
                 closeReview()
                 projects.select(items[index])
                 refreshProject()
+                showSheet(null)
             }
             .setPositiveButton("New project") { _, _ -> newProject() }
             .setNegativeButton("Cancel", null).show()
@@ -536,99 +601,362 @@ class MainActivity : ComponentActivity() {
                     name.error = "Enter a project name"
                     return@setOnClickListener
                 }
+                if (!projectButton.isEnabled) return@setOnClickListener
                 closeReview()
                 projects.create(title)
                 refreshProject()
+                showSheet(null)
                 dialog.dismiss()
             }
         }
         dialog.show()
     }
 
-    private fun refreshProject() {
-        val project = projects.current()
-        projectList.removeAllViews()
-        val items = projects.list().asReversed().sortedByDescending { it.id == project?.id }
-        for (item in items) {
-            val entry = button(item.name) {
-                if (projectButton.isEnabled && item.id != projects.current()?.id) {
-                    closeReview()
-                    projects.select(item)
-                    refreshProject()
-                }
-            }.apply {
-                icon(R.drawable.ic_clip)
-                selectedTile(item.id == project?.id)
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+    private lateinit var backHandler: androidx.activity.OnBackPressedCallback
+    private var queuedClips: List<Clip> = emptyList()
+    private var sending = false
+    private lateinit var toolsIcon: TextView
+
+    private fun toggleBlur() {
+        if (!bokeh && blur == 0) {
+            blur = 35
+            blurSlider.progress = blur
+        }
+        prefs.edit().putBoolean("bokeh", !bokeh).putInt("blur", blur).apply()
+        bind(!bokeh)
+    }
+
+    private fun toggleSheet(sheet: Sheet) {
+        showSheet(if (sheet == shown) null else sheet)
+    }
+
+    private fun showSheet(sheet: Sheet?) {
+        if (reviewing) closeReview()
+        if (sheet != null && sheet != Sheet.TOOLS && (recording != null || finishing || countdown != null)) return
+        val changing = shown != sheet
+        shown = sheet
+        backHandler.isEnabled = sheet != null
+        overlay.visibility = if (sheet == null) View.GONE else View.VISIBLE
+        toolsCard.visibility = if (sheet == Sheet.TOOLS) View.VISIBLE else View.GONE
+        projectCard.visibility = if (sheet == Sheet.PROJECTS) View.VISIBLE else View.GONE
+        clipsCard.visibility = if (sheet == Sheet.CLIPS) View.VISIBLE else View.GONE
+        dock.visibility = if (sheet == Sheet.CLIPS) View.GONE else View.VISIBLE
+        header.visibility = if (sheet == Sheet.CLIPS) View.GONE else View.VISIBLE
+        rail.visibility = if (sheet == null) View.VISIBLE else View.GONE
+        status.visibility = if (sheet == null) View.VISIBLE else View.GONE
+        toolsIcon.visibility = if (sheet == Sheet.TOOLS) View.INVISIBLE else View.VISIBLE
+        projectButton.visibility = if (sheet == Sheet.TOOLS) View.INVISIBLE else View.VISIBLE
+        projectButton.contentDescription = (if (sheet == Sheet.PROJECTS) "Hide" else "Show") +
+            " video projects. " + projectButton.text
+        if (changing && sheet != null) {
+            val card = when (sheet) {
+                Sheet.TOOLS -> toolsCard
+                Sheet.PROJECTS -> projectCard
+                Sheet.CLIPS -> clipsCard
             }
-            projectList.addView(entry, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(4) })
+            card.animate().cancel()
+            card.translationY = dp(when (sheet) {
+                Sheet.PROJECTS -> -22
+                Sheet.CLIPS -> 48
+                Sheet.TOOLS -> 0
+            }).toFloat()
+            card.alpha = .65f
+            card.animate().translationY(0f).alpha(1f).setDuration(165)
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        }
+        if (sheet == Sheet.CLIPS) {
+            updateSync()
+            if (thumbnailViews.isEmpty() && projectClips.isNotEmpty()) renderClips()
+            else clipStrip.post { if (!isDestroyed) loadThumbnails() }
+        }
+    }
+
+    private fun newScene() {
+        val project = projects.current() ?: return
+        if (!projectButton.isEnabled) return
+        val input = android.widget.EditText(this).apply {
+            hint = "Scene name"
+            setSingleLine()
+            filters = arrayOf(android.text.InputFilter.LengthFilter(48))
+        }
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("New scene").setView(input)
+            .setPositiveButton("Create", null).setNegativeButton("Cancel", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val title = input.text.toString().trim()
+                if (title.isEmpty()) input.error = "Name this scene"
+                else if (projectButton.isEnabled && project.id == projects.current()?.id) {
+                    projects.addScene(project, title)
+                    refreshProject()
+                    showSheet(null)
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun refreshProject() {
+        thumbnailViews.clear()
+        syncMessage = ""
+        syncProgress.progress = 0
+        val project = projects.current()
+        projectTitle.text = project?.let { it.name + "  ▾" } ?: "Choose project  ▾"
+        projectList.removeAllViews()
+        if (project == null) {
+            projectList.addView(label("Create a project to group your takes, or choose a saved project.", 13, MUTED)
+                .apply { setPadding(dp(12), dp(16), dp(12), dp(16)) })
+        } else {
+            scene = projects.activeScene(project)
+            for (item in projects.scenes(project)) {
+                val active = item.number == scene.number
+                val entry = button(item.label + ": " + item.title + if (active) "   ·   Active" else "") {
+                    if (projectButton.isEnabled) {
+                        projects.selectScene(project, item)
+                        refreshProject()
+                        showSheet(null)
+                    }
+                }.apply {
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                    if (active) selectedTile(true) else background = tile(0x44121214)
+                }
+                projectList.addView(entry, LinearLayout.LayoutParams(-1, dp(45)).apply { bottomMargin = dp(3) })
+            }
         }
         val generation = ++libraryGeneration
-        projectButton.text = project?.name?.let { "$it  ▾" } ?: "Create project  +"
-        clipButton.text = if (reviewing) "Live camera" else "Last clip"
-        clipStrip.removeAllViews()
+        thumbnailCache.evictAll()
+        fetching.clear()
+        picks.clear()
         projectClips = emptyList()
-        hasProjectClips = false
-        clipToggle.text = "Clips"
+        loadingClips = project != null
+        nextTake = 1
+        clipImage.setImageResource(R.drawable.ic_clip)
+        clipButton.text = "Clips"
+        clipStrip.removeAllViews()
+        reviewStrip.removeAllViews()
+        projectButton.text = if (project == null) "Create project  +" else "${scene.label}  ·  …"
+        projectButton.contentDescription = (if (shown == Sheet.PROJECTS) "Hide" else "Show") +
+            " video projects. " + projectButton.text
+        updateControls()
         if (project == null) {
-            clipStrip.addView(label("Create a project to group your clips.", 12, MUTED))
+            clipStrip.addView(label("Create a project to group your takes.", 13, MUTED))
             return
         }
         libraryWorker.execute {
             val result = runCatching { projects.clips(project) }
-            val thumbnails = result.getOrDefault(emptyList()).take(8).map { clip ->
-                runCatching {
-                    contentResolver.loadThumbnail(clip.uri, android.util.Size(128, 72), null)
-                }.getOrNull()
-            }
             main.execute show@{
                 if (isDestroyed || generation != libraryGeneration) return@show
-                projectClips = result.getOrDefault(emptyList())
-                hasProjectClips = projectClips.isNotEmpty()
-                updateControls()
-                clipToggle.text = if (projectClips.isNotEmpty()) "Clips  ${projectClips.size}" else "Clips"
-                val message = when {
-                    result.isFailure -> "Clips unavailable"
-                    projectClips.isEmpty() -> "No clips yet"
-                    else -> "All clips"
+                loadingClips = false
+                val counts = mutableMapOf<Int, Int>()
+                projectClips = result.getOrDefault(emptyList()).asReversed().map { clip ->
+                    val take = clip.take ?: ((counts[clip.scene] ?: 0) + 1)
+                    counts[clip.scene] = maxOf(counts[clip.scene] ?: 0, take)
+                    clip.copy(take = take)
+                }.asReversed()
+                nextTake = (counts[scene.number] ?: 0) + 1
+                projectButton.text = "${scene.label}  ·  Take $nextTake   ▾"
+                projectButton.contentDescription = (if (shown == Sheet.PROJECTS) "Hide" else "Show") +
+                    " video projects. ${projectButton.text}"
+                val latest = projectClips.firstOrNull()
+                if (latest == null) {
+                    clipStrip.addView(label(if (result.isFailure) "Clips unavailable" else "No takes yet", 14, MUTED))
+                } else {
+                    picks.add(latest.uri)
+                    clipButton.text = clipTime(latest)
+                    if (shown == Sheet.CLIPS) renderClips()
+                    else loadThumbnails()
                 }
-                val summary = button(message) { showAllClips() }
-                summary.isEnabled = hasProjectClips
-                clipStrip.addView(summary, LinearLayout.LayoutParams(dp(82), dp(44)))
-                projectClips.take(8).forEachIndexed { index, clip ->
-                    val item = button("Clip ${projectClips.size - index}\n${clipTime(clip)}") { playClip(clip.uri) }.apply {
-                        gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                        setSingleLine(false)
-                        maxLines = 2
+                updateControls()
+            }
+        }
+    }
+
+    private fun buildClips(): View {
+        val page = stack().apply {
+            isClickable = true
+            background = tile(BACKGROUND)
+            setPadding(dp(20), dp(6), dp(20), dp(8))
+        }
+        val title = row(Gravity.CENTER_VERTICAL)
+        syncLabel = label("PC Monitor Sync", 14, INK, true).apply {
+            icon(R.drawable.ic_monitor)
+            gravity = Gravity.CENTER_VERTICAL
+            setSingleLine(true)
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        title.addView(syncLabel, LinearLayout.LayoutParams(0, -1, 1f))
+        title.addView(button("×") { showSheet(null) }.apply {
+            contentDescription = "Close clips"
+            textSize = 22f
+            background = null
+        }, headerAction(44))
+        page.addView(title, LinearLayout.LayoutParams(-1, dp(44)))
+        syncProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = ColorStateList.valueOf(ACCENT)
+            progressBackgroundTintList = ColorStateList.valueOf(PANEL)
+        }
+        page.addView(syncProgress, LinearLayout.LayoutParams(-1, dp(4)))
+        page.addView(label("Scene takes   ·   Tap to select", 12, MUTED, true).apply {
+            gravity = Gravity.CENTER_VERTICAL
+        }, LinearLayout.LayoutParams(-1, dp(29)))
+        page.addView(scrollTray(clipStrip), LinearLayout.LayoutParams(-1, 0, 1f))
+        val footer = row(Gravity.CENTER_VERTICAL)
+        sendButton = button("Send Selected to PC") {
+            when {
+                queuedClips.isNotEmpty() -> {
+                    queuedClips = emptyList()
+                    syncMessage = "Transfer request cancelled"
+                }
+                !linked -> {
+                    showSheet(null)
+                    if (monitor == null) toggleMonitor()
+                    else {
+                        connection.text = "Connect in Creator Monitor on Windows and confirm the pairing code."
+                        connection.visibility = View.VISIBLE
                     }
-                    thumbnails[index]?.let { bitmap ->
-                        val glyph = android.graphics.drawable.BitmapDrawable(resources, bitmap)
-                        glyph.setBounds(0, 0, dp(62), dp(35))
-                        item.setCompoundDrawables(glyph, null, null, null)
-                        item.compoundDrawablePadding = dp(6)
+                }
+                else -> {
+                    queuedClips = projectClips.filter { it.uri in picks }
+                    syncMessage = "Choose Copy selected on Windows and pick a folder"
+                }
+            }
+            updateControls()
+        }.apply {
+            background = controlBackground(ACCENT, ACCENT)
+            setTextColor(Color.BLACK)
+        }
+        footer.addView(sendButton, LinearLayout.LayoutParams(dp(180), dp(44)).apply { marginEnd = dp(16) })
+        val reviewColumn = stack()
+        reviewColumn.addView(label("Review Takes   ·   Tap to play", 11, MUTED, true),
+            LinearLayout.LayoutParams(-1, dp(20)))
+        reviewColumn.addView(scrollTray(reviewStrip), LinearLayout.LayoutParams(-1, dp(58)))
+        footer.addView(reviewColumn, LinearLayout.LayoutParams(0, -2, 1f))
+        page.addView(footer, LinearLayout.LayoutParams(-1, dp(88)))
+        return page
+    }
+
+    private val thumbnailViews = mutableMapOf<Clip, List<android.widget.ImageView>>()
+    private fun renderClips() {
+        thumbnailViews.clear()
+        val width = (resources.configuration.screenWidthDp * .245f).roundToInt().coerceIn(144, 245)
+        val ordered = projectClips.sortedByDescending { it.scene == scene.number }
+        for (clip in ordered) {
+            val title = "Scene ${clip.scene.toString().padStart(2, '0')} · Take ${clip.take}"
+            val card = FrameLayout(this).apply {
+                contentDescription = title
+                isFocusable = true
+                setPadding(dp(3), dp(3), dp(3), dp(3))
+            }
+            fun mark() {
+                val chosen = clip.uri in picks
+                card.isSelected = chosen
+                card.background = tile(if (chosen) ACCENT else BORDER)
+            }
+            mark()
+            card.setOnClickListener {
+                if (sending || queuedClips.isNotEmpty()) return@setOnClickListener
+                if (!picks.add(clip.uri)) picks.remove(clip.uri)
+                syncMessage = ""
+                syncProgress.progress = 0
+                mark()
+                updateSync()
+            }
+            fun still() = android.widget.ImageView(this).apply {
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                background = tile(PANEL)
+                clipToOutline = true
+                setImageResource(R.drawable.ic_clip)
+            }
+            val photo = still()
+            card.addView(photo, FrameLayout.LayoutParams(-1, -1))
+            card.addView(label(title, 12, Color.WHITE, true).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                background = tile(0xB0101012.toInt())
+                setPadding(dp(6), 0, dp(6), 0)
+                setSingleLine()
+            }, FrameLayout.LayoutParams(-1, dp(30), Gravity.BOTTOM))
+            card.addView(label(clipTime(clip), 11, Color.WHITE, true).apply {
+                background = tile(0xBC121214.toInt())
+                setPadding(dp(5), dp(2), dp(5), dp(2))
+            }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT).apply {
+                setMargins(0, dp(5), dp(5), 0)
+            })
+            clipStrip.addView(card, LinearLayout.LayoutParams(dp(width), -1).apply { marginEnd = dp(10) })
+            val small = still().apply {
+                contentDescription = "Play $title"
+                setOnClickListener { playClip(clip.uri) }
+            }
+            reviewStrip.addView(small, LinearLayout.LayoutParams(dp(90), dp(52)).apply { marginEnd = dp(8) })
+            thumbnailViews[clip] = listOf(photo, small)
+        }
+        clipStrip.post { if (!isDestroyed) loadThumbnails() }
+    }
+
+    // Only decode nearby takes. A long shoot must not queue hundreds of full
+    // thumbnails ahead of a snapshot or the next project query.
+    private val thumbnailCache = android.util.LruCache<Uri, android.graphics.Bitmap>(18)
+    private val fetching = hashSetOf<Uri>()
+    private fun loadThumbnails() {
+        val generation = libraryGeneration
+        fun load(clip: Clip, targets: List<android.widget.ImageView>) {
+            val cached = thumbnailCache.get(clip.uri)
+            if (cached != null) {
+                targets.forEach { it.setImageBitmap(cached) }
+                return
+            }
+            if (!fetching.add(clip.uri)) return
+            libraryWorker.execute {
+                val bitmap = runCatching {
+                    contentResolver.loadThumbnail(clip.uri, android.util.Size(320, 180), null)
+                }.getOrNull()
+                main.execute applyThumbnail@{
+                    if (isDestroyed || generation != libraryGeneration) return@applyThumbnail
+                    fetching.remove(clip.uri)
+                    if (bitmap != null) {
+                        thumbnailCache.put(clip.uri, bitmap)
+                        thumbnailViews[clip]?.forEach { it.setImageBitmap(bitmap) }
+                        if (clip == projectClips.firstOrNull()) clipImage.setImageBitmap(bitmap)
                     }
-                    clipStrip.addView(item, LinearLayout.LayoutParams(dp(148), dp(54)).apply {
-                        marginStart = dp(5)
-                    })
                 }
             }
         }
+        val latest = projectClips.firstOrNull() ?: return
+        load(latest, listOf(clipImage))
+        if (shown != Sheet.CLIPS) return
+        val width = resources.displayMetrics.widthPixels
+        for ((clip, views) in thumbnailViews) {
+            val visible = views.any { image ->
+                val item = if (image.parent is FrameLayout) image.parent as View else image
+                val tray = item.parent as View
+                val left = item.left - (tray.parent as View).scrollX
+                left < width && left + item.width >= 0
+            }
+            if (visible) load(clip, views)
+            else views.forEach { it.setImageResource(R.drawable.ic_clip) }
+        }
+    }
+
+    private fun updateSync() {
+        syncLabel.text = "PC Monitor Sync   ·   " + when {
+            syncMessage.isNotEmpty() -> syncMessage
+            !linked -> "PC not linked"
+            else -> "${picks.size} of ${projectClips.size} selected"
+        }
+        sendButton.text = when {
+            sending -> "Sending…"
+            queuedClips.isNotEmpty() -> "Cancel request"
+            !linked -> "Link PC monitor"
+            else -> "Send Selected to PC"
+        }
+        sendButton.isEnabled = !sending && (!linked || queuedClips.isNotEmpty() ||
+            (picks.isNotEmpty() && projectButton.isEnabled))
+        sendButton.alpha = if (sendButton.isEnabled) 1f else .45f
     }
 
     private fun clipTime(clip: Clip): String {
         val seconds = clip.duration / 1000
         return String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60)
-    }
-
-    private fun showAllClips() {
-        if (recording != null || countdown != null || finishing) return
-        val clips = projectClips
-        android.app.AlertDialog.Builder(this)
-            .setTitle(projects.current()?.name.orEmpty())
-            .setItems(clips.mapIndexed { index, clip ->
-                "Clip ${clips.size - index}   ·   ${clipTime(clip)}"
-            }.toTypedArray()) { _, index -> playClip(clips[index].uri) }
-            .setNegativeButton("Close", null).show()
     }
 
     private fun toggleMonitor() {
@@ -641,7 +969,15 @@ class MainActivity : ComponentActivity() {
             connection.visibility = if (note.isEmpty()) View.GONE else View.VISIBLE
         }, { reviewing }, ::remoteControl, {
             projects.current()?.takeIf { recording == null && countdown == null && !finishing }
-        }, projects, {
+        }, projects, { queuedClips }, { percent, message ->
+            sending = percent in 0..99
+            syncProgress.progress = percent.coerceAtLeast(0)
+            syncMessage = message
+            if (!sending) {
+                queuedClips = emptyList()
+                updateControls()
+            } else updateSync()
+        }, {
             val state = when {
                 reviewing -> "Reviewing clip"
                 finishing -> "Saving"
@@ -655,15 +991,19 @@ class MainActivity : ComponentActivity() {
                 maskReady -> "Bokeh $blur"
                 else -> "Clean · looking for person"
             }
-            val projectName = projects.current()?.name ?: "Choose a project on Android"
+            val projectName = projects.current()?.let { "${it.name} · ${scene.label} · Take $nextTake" }
+                ?: "Choose a project on Android"
             "$state   |   $projectName   |   ${focusStatus.text}   |   $mode   |   $formatDescription   |   ${audioLabel.text}"
         }) { message ->
             if (message == "Monitor unavailable" || message == "Enable hotspot or join Wi-Fi first" || message == "Monitor cancelled") {
                 stopMonitor()
                 displayStatus.text = message
             } else {
-                monitorButton.text = message
+                linked = message.startsWith("PC live")
+                if (!linked) clearSync()
+                monitorButton.text = if (linked) "PC Monitor · Linked" else message
                 monitorButton.selectedTile(true)
+                updateSync()
             }
         }
         monitor = session
@@ -672,6 +1012,8 @@ class MainActivity : ComponentActivity() {
 
     private fun remoteControl(action: Int, x: Float, y: Float): String = when (action) {
         1 -> when {
+            queuedClips.isNotEmpty() || sending -> "Finish or cancel the selected copy on Android."
+            loadingClips -> "Wait for the project to load."
             projects.current() == null -> "Create or select a project on Android first."
             reviewing || !ready || finishing || lookChangePending -> "Switch to the live camera and wait until it is ready."
             recording != null || countdown != null -> "A take is already active."
@@ -704,7 +1046,17 @@ class MainActivity : ComponentActivity() {
         else -> "Unsupported camera command."
     }
 
+    private fun clearSync() {
+        syncMessage = if (sending || queuedClips.isNotEmpty()) "Transfer interrupted. Reconnect and retry." else ""
+        queuedClips = emptyList()
+        sending = false
+        syncProgress.progress = 0
+        updateControls()
+    }
+
     private fun stopMonitor() {
+        linked = false
+        clearSync()
         monitor?.stop()
         monitor = null
         monitorButton.text = "PC monitor"
@@ -817,6 +1169,7 @@ class MainActivity : ComponentActivity() {
                     onMaskReady = { hasMask -> main.execute {
                         if (!isDestroyed && processor === effect) {
                             maskReady = hasMask
+                            refreshBlurStatus()
                             if (recording != null && !finishing && bokeh && blur > 0) {
                                 displayStatus.text = bokehRecordingMessage()
                             }
@@ -1002,6 +1355,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun recordAction() {
+        if ((loadingClips || queuedClips.isNotEmpty() || sending) && recording == null && countdown == null) return
         if (!has(Manifest.permission.CAMERA)) {
             askForCamera.launch(Manifest.permission.CAMERA)
             return
@@ -1032,7 +1386,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun arm() {
+        showSheet(null)
         processor?.compare = false
+        refreshBlurStatus()
         if (timerSeconds == 0) {
             beginRecording()
             return
@@ -1079,7 +1435,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         val project = projects.current() ?: return
-        val filename = "Take_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date()) + ".mp4"
+        val filename = "Scene_${scene.number}_Take_${nextTake}_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date()) + ".mp4"
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, filename)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -1182,6 +1538,14 @@ class MainActivity : ComponentActivity() {
         if (ready) displayStatus.text = idleMessage()
     }
 
+    private fun refreshBlurStatus() {
+        quickBlur.text = when {
+            processor == null || !bokeh || blur == 0 || processor?.compare == true -> "Clean Cam"
+            maskReady -> "Bokeh $blur%"
+            else -> "Tracking…"
+        }
+    }
+
     private fun idleMessage(): String = when {
         bokeh && blur > 0 && processor != null -> if (maskReady) MASK_READY else MASK_WAIT
         else -> "Clean camera ready."
@@ -1191,16 +1555,19 @@ class MainActivity : ComponentActivity() {
         else "Recording clean until a person is tracked."
 
     private fun updateControls() {
-        projectButton.isEnabled = recording == null && countdown == null && !finishing
+        projectButton.isEnabled = recording == null && countdown == null && !finishing && queuedClips.isEmpty() && !sending
         createVideo.isEnabled = projectButton.isEnabled
-        for (index in 0 until projectList.childCount) {
-            projectList.getChildAt(index).isEnabled = projectButton.isEnabled
-        }
+        sceneAction.isEnabled = projectButton.isEnabled && projects.current() != null
+        projectTitle.isEnabled = projectButton.isEnabled
         val adjustable = !reviewing && ready && recording == null && countdown == null && !finishing
-        addClip.isEnabled = adjustable && !lookChangePending
         snapshot.isEnabled = ready && !reviewing && !finishing && countdown == null
         val cameraBlur = processor != null && bokeh
-        modeButton.text = if (cameraBlur) "Bokeh on" else "Bokeh off"
+        modeButton.text = if (cameraBlur) "Bokeh $blur%" else "Bokeh off"
+        blurSwitch.text = if (cameraBlur) "Bokeh on" else "Bokeh off"
+        blurSwitch.selectedTile(cameraBlur)
+        blurSwitch.isEnabled = adjustable
+        refreshBlurStatus()
+        rate.text = if (fpsRequested && !compatibilityMode) "30 fps" else "Auto fps"
         modeButton.isEnabled = adjustable
         format.isEnabled = adjustable && !bokeh && supports4K
         format.contentDescription = if (format.isEnabled) "$formatDescription. Switch recording resolution." else formatDescription
@@ -1222,7 +1589,6 @@ class MainActivity : ComponentActivity() {
         }
         recordButton.contentDescription = shutter
         recordButton.text = if (shutter == "Record" || shutter == "Stop") "" else shutter
-        shutterLabel.text = if (shutter == "Record" || shutter == "Stop") shutter else ""
         recordButton.setTextColor(Color.WHITE)
         val ring = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
@@ -1245,7 +1611,8 @@ class MainActivity : ComponentActivity() {
             compareButton.selectedTile(false)
         }
         recordButton.isEnabled = !has(Manifest.permission.CAMERA) ||
-            (!reviewing && !finishing && (recording != null || countdown != null || previewRetry || (ready && !lookChangePending)))
+            (!reviewing && !finishing && (recording != null || countdown != null || previewRetry ||
+                (ready && !lookChangePending && !loadingClips && !sending && queuedClips.isEmpty())))
         focusButton.text = if (focusLocked) "Unlock" else "Lock focus"
         lockButton.text = if (lookLocked) "Look locked" else when {
             aeLockSupported && awbLockSupported -> "Lock AE/WB"
@@ -1259,16 +1626,24 @@ class MainActivity : ComponentActivity() {
         timerButton.selectedTile(timerSeconds != 0)
         lockButton.selectedTile(lookLocked)
         modeButton.selectedTile(cameraBlur)
-        val showBlur = if (cameraBlur) View.VISIBLE else View.GONE
-        compareButton.visibility = showBlur
-        blurSlider.visibility = showBlur
-        blurLabel.visibility = showBlur
+        if (!cameraBlur) modeButton.background = tile(0xDC191A20.toInt())
+        compareButton.visibility = if (cameraBlur) View.VISIBLE else View.GONE
         focusButton.isEnabled = !reviewing && ready && countdown == null && !finishing && !lookChangePending
         lockButton.isEnabled = adjustable && !lookChangePending && (aeLockSupported || awbLockSupported)
         timerButton.isEnabled = adjustable
-        clipButton.isEnabled = (reviewing || hasProjectClips) && countdown == null && recording == null && !finishing
-        blurLabel.text = if (cameraBlur) "Blur $blur" else "Blur"
-        blurSlider.isEnabled = adjustable && cameraBlur
+        clipButton.isEnabled = countdown == null && recording == null && !finishing
+        clipButton.contentDescription = if (reviewing) "Live camera" else "Show project clips"
+        clipButton.background = if (reviewing) tile(PANEL) else tile(0x44000000)
+        listOf(gridButton, focusButton, lockButton, timerButton).forEachIndexed { index, source ->
+            val target = rail.getChildAt(index) as TextView
+            target.isEnabled = source.isEnabled
+            target.contentDescription = source.text
+            target.compoundDrawableTintList = ColorStateList.valueOf(if (source.isSelected) ACCENT else Color.WHITE)
+            target.alpha = if (source.isEnabled) 1f else .45f
+        }
+        updateSync()
+        blurLabel.text = "Blur $blur%"
+        blurSlider.isEnabled = adjustable
         compareButton.isEnabled = adjustable && cameraBlur && blur > 0
         listOf(modeButton, recordButton, focusButton, lockButton, timerButton, clipButton,
             blurSlider, compareButton).forEach { it.alpha = if (it.isEnabled) 1f else .45f }
@@ -1322,7 +1697,11 @@ class MainActivity : ComponentActivity() {
 
     private fun playClip(uri: Uri) {
         if (recording != null || finishing || countdown != null) return
+        showSheet(null)
         reviewing = true
+        backHandler.isEnabled = true
+        recordButton.visibility = View.INVISIBLE
+        modeButton.visibility = View.INVISIBLE
         review.visibility = View.VISIBLE
         guides.visibility = View.GONE
         review.setVideoURI(uri)
@@ -1334,10 +1713,13 @@ class MainActivity : ComponentActivity() {
     private fun closeReview() {
         if (!reviewing) return
         reviewing = false
+        backHandler.isEnabled = false
+        recordButton.visibility = View.VISIBLE
+        modeButton.visibility = View.VISIBLE
         review.stopPlayback()
         review.visibility = View.GONE
         guides.visibility = View.VISIBLE
-        clipButton.text = "Last clip"
+        clipButton.text = projectClips.firstOrNull()?.let { clipTime(it) } ?: "Clips"
         updateControls()
     }
 
@@ -1419,13 +1801,10 @@ class MainActivity : ComponentActivity() {
         marginStart = dp(5)
     }
 
-    private fun trayParams(height: Int) = LinearLayout.LayoutParams(-1, dp(height)).apply {
-        topMargin = dp(4)
-    }
-
     private fun scrollTray(content: View) = android.widget.HorizontalScrollView(this).apply {
         background = tile(SURFACE)
         isHorizontalScrollBarEnabled = false
+        setOnScrollChangeListener { _, _, _, _, _ -> loadThumbnails() }
         addView(content, FrameLayout.LayoutParams(-2, -1))
     }
 
@@ -1456,12 +1835,12 @@ class MainActivity : ComponentActivity() {
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val frameWidth = minOf(width.toFloat(), height * 16f / 9f)
-            val frameHeight = frameWidth * 9f / 16f
+            val frameWidth = width.toFloat()
+            val frameHeight = height.toFloat()
             val left = (width - frameWidth) / 2f
             val top = (height - frameHeight) / 2f
             if (grid) {
-                paint.color = 0x55FFFFFF
+                paint.color = 0x42FFFFFF
                 for (i in 1..2) {
                     val x = left + frameWidth * i / 3f
                     val y = top + frameHeight * i / 3f
@@ -1481,15 +1860,15 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "CreatorCamera"
-        private const val BACKGROUND = 0xFF0C0E12.toInt()
+        private const val BACKGROUND = 0xFF121214.toInt()
         private const val SURFACE = 0xFF14161B.toInt()
         private const val PANEL = 0xFF202228.toInt()
         private const val BORDER = 0xFF34363C.toInt()
-        private const val ACTIVE_EDGE = 0xFFFFBF29.toInt()
+        private const val ACTIVE_EDGE = 0xFFF5B82E.toInt()
         private const val SELECTED = 0xFF382E1B.toInt()
         private const val INK = 0xFFF3F0E8.toInt()
         private const val MUTED = 0xFFB2B9B8.toInt()
-        private const val ACCENT = 0xFFFFBF29.toInt()
+        private const val ACCENT = 0xFFF5B82E.toInt()
         private const val RED = 0xFFBA363F.toInt()
         private const val MASK_READY = "Bokeh tracking"
         private const val MASK_WAIT = "Clean · move closer for bokeh"

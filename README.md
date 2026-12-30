@@ -16,35 +16,45 @@
 Set your phone on a tripod, frame the shot on your PC and start recording from your desk. Creator Camera saves original MP4s on Android, groups takes by video project and copies them to Windows over a local Wi-Fi network or phone hotspot. No account or cloud storage is required.
 
 - **Android capture** includes on-device background blur, focus and exposure locks, a timer, audio levels and clip review.
-- **Windows Monitor** lets you click the live picture to focus, start and stop a take, review it on the phone and copy the entire project.
+- **Windows Monitor** lets you click the live picture to focus, start and stop a take, review it on the phone and copy selected takes or the entire project.
 - **Local processing** keeps the camera effects on the phone. You approve the encrypted monitor connection on Android.
 
 ## Downloads
 
 | Platform | Direct download | With licenses and notices |
 | --- | --- | --- |
-| Android 11+ | [Creator Camera APK](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.6.0/CreatorCamera-v0.6.0.apk) | [Android ZIP](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.6.0/CreatorCamera-v0.6.0.zip) |
-| Windows 10 or 11 | [Creator Monitor EXE](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.6.0/CreatorMonitor-v0.6.0.exe) | [Windows ZIP](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.6.0/CreatorMonitor-Windows-v0.6.0.zip) |
+| Android 11+ | [Creator Camera APK](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.0/CreatorCamera-v0.7.0.apk) | [Android ZIP](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.0/CreatorCamera-v0.7.0.zip) |
+| Windows 10 or 11 | [Creator Monitor EXE](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.0/CreatorMonitor-v0.7.0.exe) | [Windows ZIP](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.0/CreatorMonitor-Windows-v0.7.0.zip) |
+
+**Updating from v0.6.0?** Install the v0.7.0 APK over your existing app. Both versions use the same Android signing key. Use the v0.7.0 Windows viewer for transfers of selected takes.
 
 **Upgrading from v0.5.0 or earlier?** Version 0.6.0 uses a new Android signing certificate. Before uninstalling the old app, copy each project's MP4s to your PC and check that they play. Uninstalling clears the local project list and settings. Android may also prevent the new installation from listing older clips. Install the new APK and create a project for new recordings.
 
-[Release notes and checksums](https://github.com/Darkhorse31/Creator-Camera/releases/latest) � [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Release notes and checksums](https://github.com/Darkhorse31/Creator-Camera/releases/latest) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-The Android signing certificate for v0.6.0 has SHA-256 fingerprint `8adb10b6540ad21704dec792b07e9bb20219b63ce2f6fbc9aff57356c5780ad8`.
+The Android signing certificate for v0.6.0 and v0.7.0 has SHA-256 fingerprint `8adb10b6540ad21704dec792b07e9bb20219b63ce2f6fbc9aff57356c5780ad8`.
 
 ## Android recording workspace
 
-![Creator Camera in landscape with Videos, Tools and Clips expanded around the camera preview](docs/screenshots/android-studio.png)
+![Four mockups showing live capture, camera controls, scene selection and PC copy](docs/design/studio-flow.png)
 
-*Captured on the Android emulator during v0.6.0 testing. The viewfinder shows the emulator camera test pattern.*
+*Design concept for the landscape workspace. Resolution and frame rate depend on the camera.*
 
-## Start a project
+[Live capture](docs/design/01-capture.png) · [Camera tools](docs/design/02-tools.png) · [Projects and scenes](docs/design/03-scenes.png) · [Clip transfer](docs/design/04-transfer.png)
 
-1. Install the APK on Android 11 or later and grant camera access. Grant microphone access for recorded audio.
-2. Tap **Create project** in the landscape viewfinder. Name the project and use the red shutter to record as many takes as needed.
-3. Open **Clips** to review recent takes. Tap the clip count for the full list. **Videos**, **Tools** and **Clips** open independently. Expand all three for the studio layout. Use **Create Video** to start a project and **Add Clip** to record another take in it. Collapse any panel to enlarge the viewfinder. The app remembers which panels are open.
-4. **Snapshot** saves the current preview as a JPEG under `Pictures/Creator Camera`. On smaller screens, scroll down in **Tools** to find it.
-5. Tap the project name to switch between shoots. Recordings saved before project support are available in **Previous takes**. New recordings are grouped in project folders under `Movies/Creator Camera`.
+## Record a scene
+
+1. Grant camera access and allow the microphone for sound. Tap the project pill at the top left, then **+ Create Project**. Each project starts with **Scene 01: Setup**.
+2. Tap the scene and take number to add or switch scenes. Tap the project name in that panel to switch projects. The take number shows what the next recording will be called.
+3. Tap the **gear** for grid, focus and exposure locks, timer, snapshot, resolution and software blur. Tap outside a panel or press Back to close it.
+4. Press the red shutter to start and stop recording. The phone groups each take in the current scene. The MP4s stay in the project's folder under `Movies/Creator Camera`. Older clips appear in Scene 01. **Snapshot** saves a JPEG under `Pictures/Creator Camera`.
+5. Swipe up on the preview or tap the thumbnail below the shutter. Tap large thumbnails to select or deselect takes. Amber outlines mark the selection. Tap a small **Review Takes** thumbnail to play it. Tap **Live camera** to return.
+
+### Send selected takes to Windows
+
+Pair the phone and PC using the steps below. With the updated viewer connected, select takes on Android and tap **Send Selected to PC**. On Windows, click **Copy selected** and choose a folder. Progress reaches 100% when Windows confirms the folder is saved.
+
+Choose **Cancel request** on Android to clear a pending selection before copying. To copy every take, use the Windows project copy button with no selection request pending. Older versions of the viewer support whole-project copies only.
 
 ## Windows monitor
 
@@ -78,7 +88,7 @@ To compile the Windows viewer on a PC with .NET Framework 4.8, run this command 
 
 ## Capture controls
 
-- **Bokeh OFF / Bokeh ON** selects whether the background blur is baked into the take. Adjust **Blur** below the preview. Open **Tools** and tap **Compare** to view the clean preview. Tap **Show bokeh** to return to the effect. The bokeh effect falls back to the clean frame when tracking is unavailable.
+- **Bokeh OFF / Bokeh ON** selects whether the background blur is baked into the take. Open the gear and adjust **Software Blur**. Tap **Compare** to view the clean preview. Tap **Show bokeh** to return to the effect. The bokeh effect falls back to the clean frame when tracking is unavailable.
 - When the phone reports face detection and supports autofocus regions, the largest detected face guides focus. The focus label reflects the camera’s reported state. Tap the preview to focus. **Lock focus** uses your last tap within five seconds, otherwise the center, and a preview tap can move a locked focus point. **Lock AE/WB** holds the available exposure and white-balance settings.
 - Set a 3-second or 10-second countdown to get in position. Blur, grid, countdown, and microphone settings persist locally. The app remembers the selected bokeh mode.
 - Grant microphone access and press Record again, or choose **Mic off** to capture silent video. The microphone meter reads CameraX peak amplitude during the take. The recording uses Android's active audio route. The app does not choose an input device.

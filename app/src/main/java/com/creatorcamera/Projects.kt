@@ -14,7 +14,20 @@ internal data class Project(val id: String, val name: String) {
             "Movies/Creator Camera/${name.replace(Regex("[^a-zA-Z0-9 _-]"), "_").take(36).trim()}-$id/"
 }
 
-internal data class Clip(val uri: Uri, val name: String, val bytes: Long, val duration: Long)
+internal data class Scene(val number: Int, val title: String) {
+    val label get() = "Scene " + number.toString().padStart(2, '0')
+}
+
+internal data class Clip(val uri: Uri, val name: String, val bytes: Long, val duration: Long,
+    val take: Int? = stamp.find(name)?.groupValues?.get(2)?.toIntOrNull()
+) {
+    // Recordings made before scene support belong to the first scene.
+    val scene = stamp.find(name)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+
+    companion object {
+        private val stamp = Regex("^Scene_([0-9]+)_Take_([0-9]+)_")
+    }
+}
 
 internal class Projects(private val context: Context) {
     private val prefs = context.getSharedPreferences("studio_projects", Context.MODE_PRIVATE)
@@ -40,6 +53,26 @@ internal class Projects(private val context: Context) {
         entries.put(JSONObject().put("id", project.id).put("name", project.name))
         prefs.edit().putString("projects", entries.toString()).putString("active", project.id).apply()
         return project
+    }
+
+    fun scenes(project: Project): List<Scene> {
+        val names = JSONArray(prefs.getString("scenes_${project.id}", "[]"))
+        return listOf(Scene(1, "Setup")) + (0 until names.length()).map { Scene(it + 2, names.getString(it)) }
+    }
+
+    fun activeScene(project: Project): Scene {
+        val index = prefs.getInt("scene_${project.id}", 1)
+        return scenes(project).firstOrNull { it.number == index } ?: Scene(1, "Setup")
+    }
+
+    fun selectScene(project: Project, scene: Scene) {
+        prefs.edit().putInt("scene_${project.id}", scene.number).apply()
+    }
+
+    fun addScene(project: Project, title: String) {
+        val key = "scenes_${project.id}"
+        val names = JSONArray(prefs.getString(key, "[]")).put(title)
+        prefs.edit().putString(key, names.toString()).putInt("scene_${project.id}", names.length() + 1).apply()
     }
 
     fun clips(project: Project): List<Clip> {

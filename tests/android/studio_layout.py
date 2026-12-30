@@ -18,7 +18,7 @@ def snapshot():
 
 def find(tree, label):
     return next((node for node in tree.iter("node") if node.get("text") == label or
-                 node.get("content-desc") == label), None)
+                 node.get("content-desc") == label or node.get("content-desc","").startswith(label + ". ")), None)
 
 
 def wait_for(label):
@@ -74,28 +74,37 @@ for screen, density, name in [("1080x2400", "420", "wide"), ("640x1280", "320", 
     assert initial > 0 and find(tree, "Record") is not None, "Capture controls unavailable"
     (out / f"{name}-capture.png").write_bytes(adb("exec-out", "screencap", "-p"))
 
-    tap("Show video projects")
-    tree, _ = wait_for("Hide video projects")
-    assert find(tree, "+ Create Video") is not None
     tap("Show camera tools")
     tree, _ = wait_for("Hide camera tools")
-    assert find(tree, "Grid on") is not None
-    assert 0 < preview_height(tree) <= initial
+    assert find(tree, "Grid on") is not None or find(tree, "Grid off") is not None
+    assert preview_height(tree) == initial
+    assert find(tree, "Record") is not None
     (out / f"{name}-tools.png").write_bytes(adb("exec-out", "screencap", "-p"))
 
+    tap("Hide camera tools")
+    tap("Show video projects")
+    tree, _ = wait_for("Hide video projects")
+    assert find(tree, "+ Create Project") is not None
+    assert find(tree, "Hide camera tools") is None
+    assert preview_height(tree) == initial
+    (out / f"{name}-projects.png").write_bytes(adb("exec-out", "screencap", "-p"))
+
     tap("Show project clips")
-    tree, _ = wait_for("Hide project clips")
-    assert find(tree, "Hide camera tools") is not None
-    assert find(tree, "Grid on") is not None
-    assert find(tree, "Hide video projects") is not None
-    assert preview_height(tree) > 0
-    assert find(tree, "Create a project to group your clips.") is not None
+    tree, _ = wait_for("Close clips")
+    assert find(tree, "Hide video projects") is None
+    assert find(tree, "Link PC monitor") is not None
+    assert find(tree, "Record") is None
     (out / f"{name}-clips.png").write_bytes(adb("exec-out", "screencap", "-p"))
 
-    tap("Hide camera tools")
-    tap("Hide video projects")
-    tap("Hide project clips")
+    tap("Close clips")
     tree, _ = wait_for("Show project clips")
-    assert preview_height(tree) == initial, "Collapsed tray did not restore the viewfinder"
+    assert preview_height(tree) == initial, "The viewfinder changed size"
 
-print("Capture layout and expanded Videos, Tools and Clips passed at both sizes.")
+    adb("shell", "input", "swipe", str(int(screen.split("x")[1])//2),
+        str(int(screen.split("x")[0])*3//4), str(int(screen.split("x")[1])//2),
+        str(int(screen.split("x")[0])//4), "250")
+    wait_for("Close clips")
+    adb("shell", "input", "keyevent", "4")
+    wait_for("Show project clips")
+
+print("Live preview, tools, project and clip overlays passed at both sizes.")

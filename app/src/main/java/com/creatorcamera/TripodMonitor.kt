@@ -30,6 +30,8 @@ internal class TripodMonitor(
     private val control: (Int, Float, Float) -> String,
     private val projectForExport: () -> Project?,
     private val projects: Projects,
+    private val selection: () -> List<Clip>,
+    private val sync: (Int, String) -> Unit,
     private val status: () -> String,
     private val onChange: (String) -> Unit,
 ) {
@@ -168,8 +170,15 @@ internal class TripodMonitor(
         val output = DataOutputStream(client.outputStream.buffered())
         val input = DataInputStream(client.inputStream)
         val jpeg = ByteArrayOutputStream()
+        var awaitingSave = false
         while (!stopped) {
             val request = input.read()
+            if (awaitingSave) {
+                if (request != 7) throw IOException("Expected save confirmation")
+                post { sync(100, "Saved on PC") }
+                awaitingSave = false
+                continue
+            }
             when (request) {
                 -1 -> return
                 4 -> {
@@ -181,8 +190,8 @@ internal class TripodMonitor(
                     output.flush()
                     continue
                 }
-                5 -> {
-                    export(output)
+                5, 6 -> {
+                    awaitingSave = export(output, request == 6)
                     output.flush()
                     continue
                 }
@@ -197,7 +206,8 @@ internal class TripodMonitor(
                     if (request == 2 && !isReviewing() && preview.previewStreamState.value == PreviewView.StreamState.STREAMING) {
                         picture = runCatching { preview.bitmap }.getOrNull()
                     }
-                    info = status()
+                    val count = selection().size
+                    info = if (count == 0) status() else status() + "   |   CC_PICK_" + count
                 } finally {
                     captured.countDown()
                 }
@@ -231,12 +241,23 @@ internal class TripodMonitor(
         }
     }
 
-    private fun export(output: DataOutputStream) {
+    private fun export(output: DataOutputStream, selected: Boolean): Boolean {
         val project = onMain(projectForExport)
-        val clips = if (project == null) null else runCatching { projects.clips(project) }.getOrNull()
+        if (!selected && onMain { selection().isNotEmpty() } == true) {
+            output.writeInt(-1)
+            writeText(output, "Use Copy selected in the updated Windows monitor, or cancel the request on Android.")
+            return false
+        }
+        // Snapshot the selection on the UI thread. A cancelled selection must never fall back to all clips.
+        val clips = when {
+            project == null -> null
+            selected -> onMain(selection)
+            else -> runCatching { projects.clips(project) }.getOrNull()
+        }
         val refusal = when {
             project == null -> "Select a project and finish recording before exporting."
             clips == null -> "The phone could not read this project."
+            selected && clips.isEmpty() -> "The selection was cancelled. Select takes on Android."
             clips.isEmpty() -> "There are no saved clips in this project."
             clips.size > 10000 -> "This project exceeds the 10,000 clip export limit."
             else -> null
@@ -244,13 +265,18 @@ internal class TripodMonitor(
         if (refusal != null) {
             output.writeInt(-1)
             writeText(output, refusal)
-            return
+            if (selected) post { sync(-1, refusal) }
+            return false
         }
         checkNotNull(project)
         checkNotNull(clips)
+        if (selected) post { sync(0, "Sending ${clips.size} clips to PC") }
         ProjectTransfer.write(output, project.name, clips.asReversed().map { clip ->
             ExportClip(clip.name, clip.bytes) { activity.contentResolver.openInputStream(clip.uri) }
+        }, progress = { percent ->
+            if (selected) post { sync(percent, "Sending ${clips.size} clips to PC  ·  $percent%") }
         }) { stopped }
+        return selected
     }
 
     fun stop() {

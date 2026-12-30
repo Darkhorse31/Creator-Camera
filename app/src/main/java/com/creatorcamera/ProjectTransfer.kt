@@ -14,11 +14,16 @@ internal object ProjectTransfer {
         output.write(bytes)
     }
 
-    fun write(output: DataOutputStream, name: String, clips: List<ExportClip>, cancelled: () -> Boolean) {
+    @JvmOverloads
+    fun write(output: DataOutputStream, name: String, clips: List<ExportClip>,
+              progress: (Int) -> Unit = {}, cancelled: () -> Boolean) {
         require(clips.size in 1..10000)
         output.writeInt(clips.size)
         writeText(output, name)
         val buffer = ByteArray(128 * 1024)
+        val total = clips.sumOf { it.bytes }
+        var sent = 0L
+        var previous = -1
         for (clip in clips) {
             require(clip.bytes > 0)
             val source = clip.open() ?: throw IOException("Clip moved or deleted")
@@ -31,6 +36,12 @@ internal object ProjectTransfer {
                     if (count <= 0) throw EOFException("Clip ended before its reported size")
                     output.write(buffer, 0, count)
                     remaining -= count
+                    sent += count
+                    val percent = (100.0 * sent / total).toInt().coerceIn(0, 99)
+                    if (percent != previous) {
+                        previous = percent
+                        progress(percent)
+                    }
                 }
                 if (remaining != 0L) throw IOException("Export stopped")
             }
