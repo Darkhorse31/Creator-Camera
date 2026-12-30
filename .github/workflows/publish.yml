@@ -1,0 +1,24 @@
+name: Publish verified builds
+on:
+  push:
+    branches: ['builds/v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Attach packages to the version draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version=${GITHUB_REF_NAME#builds/}
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha256sum -c SHA256SUMS.txt
+          test "$(gh release view "$version" --json isDraft --jq .isDraft)" = true
+          gh release upload "$version" "CreatorCamera-12R-$version.apk" "CreatorCamera-12R-$version.zip" "CreatorMonitor-Windows-$version.zip" "CreatorMonitor-$version.exe" SHA256SUMS.txt
+          gh release edit "$version" --draft=false --latest
