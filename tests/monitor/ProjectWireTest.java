@@ -30,7 +30,7 @@ class ProjectWireTest {
                 DataOutputStream out = new DataOutputStream(socket.getOutputStream());
                 expect(in.read() == 2, "First preview");
                 frame(out);
-                for (int action : new int[]{1,3,2}) {
+                for (int action : new int[]{1,3,2,4,5}) {
                     expect(in.read() == 4 && in.read() == action, "Control action");
                     if (action == 3)
                         expect(in.readUnsignedShort() == 1234 && in.readUnsignedShort() == 5678, "Focus point");
@@ -69,7 +69,7 @@ class ProjectWireTest {
                 socket.close();
                 expect(viewer.waitFor(10, TimeUnit.SECONDS) && viewer.exitValue() == 0 &&
                     "PASS".equals(logs.readLine()), "Viewer verified complete and partial copy");
-                System.out.println("Remote record, focus, stop, preview pause, project copy and interrupted-copy cleanup passed.");
+                System.out.println("Remote record, focus, stop, phone review, live camera, preview pause, project copy and interrupted-copy cleanup passed.");
             } finally { viewer.destroyForcibly(); }
         }
     }

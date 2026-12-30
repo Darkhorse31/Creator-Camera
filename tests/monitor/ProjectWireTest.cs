@@ -14,6 +14,8 @@ internal class ProjectWireTest
         jobs.Enqueue(new MonitorRequest(1));
         jobs.Enqueue(new MonitorRequest(3, 1234, 5678));
         jobs.Enqueue(new MonitorRequest(2));
+        jobs.Enqueue(new MonitorRequest(4));
+        jobs.Enqueue(new MonitorRequest(5));
         // The server refuses the first copy, completes the second, and drops the third.
         for (int i = 0; i < 3; i++)
             jobs.Enqueue(new MonitorRequest(0, destination: target));
@@ -34,7 +36,7 @@ internal class ProjectWireTest
                     saved: folder => exported = folder);
         }
         catch (EndOfStreamException) { }
-        if (frames != 6 || !refused || jobs.Count != 0 || exported == null)
+        if (frames != 8 || !refused || jobs.Count != 0 || exported == null)
             throw new Exception("Transfer workflow did not reach all expected states");
         string[] files = Directory.GetFiles(exported, "*.mp4");
         Array.Sort(files);

@@ -18,4 +18,4 @@ For remote control and transfer, compile `ProjectWireTest.cs` with `windows/Crea
 java -cp "$CP" tests/monitor/ProjectWireTest.java mono ProjectWireTest.exe /path/to/empty/test-output
 ```
 
-The fixture validates the command bytes and focus coordinates, status-only preview, refusal of an empty project, byte-for-byte transfer of two clips and removal of a partial transfer.
+The fixture checks recording commands, phone review, returning to the live camera, focus coordinates and status updates with preview paused. It also verifies empty-project refusal, byte-for-byte transfer of two clips and cleanup after interruption.

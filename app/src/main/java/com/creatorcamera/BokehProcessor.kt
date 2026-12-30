@@ -45,6 +45,8 @@ internal class BokehProcessor(
     private var inputCount = 0
     private var pendingMask = false
     private var maskAt = -1000L
+    private var maskBlend = 0f
+    private var lastDraw = 0L
     private var lastInference = -1000L
     private var maskReady = false
     private var errorReported = false
@@ -103,6 +105,7 @@ internal class BokehProcessor(
             val input = Input(textureId, texture, Surface(texture), width, height)
             active = input
             maskAt = -1000L
+            maskBlend = 0f
             lastInference = -1000L
             publishMaskState(false)
             inputCount++
@@ -116,7 +119,7 @@ internal class BokehProcessor(
             request.setTransformationInfoListener(worker) { info ->
                 if (input.rotation != info.rotationDegrees) {
                     input.rotation = info.rotationDegrees
-                    if (active === input) { maskAt = -1000L; input.subject?.clear() }
+                    if (active === input) { maskAt = -1000L; maskBlend = 0f; input.subject?.clear() }
                 }
             }
             texture.setOnFrameAvailableListener({ guard { draw(input) } }, handler)
@@ -226,7 +229,12 @@ internal class BokehProcessor(
         val now = SystemClock.elapsedRealtime()
         if (amount > 0 && !pendingMask && now - lastInference >= 65) runInference(input, now)
         val maskAge = now - maskAt
-        val freshness = if (input.mask == 0) 0f else (1f - (maskAge - 260) / 440f).coerceIn(0f, 1f)
+        // Ease back into tracking after a missed detection, independent of camera FPS.
+        val elapsed = (now - lastDraw).coerceIn(0L, 100L)
+        lastDraw = now
+        val available = input.mask != 0 && amount > 0 && maskAge < 700
+        maskBlend = if (available) minOf(1f, maskBlend + elapsed / 150f) else 0f
+        val freshness = maskBlend * ((700 - maskAge) / 350f).coerceIn(0f, 1f)
         val hasMask = freshness > 0f
         publishMaskState(amount > 0 && hasMask)
         val blur = !compare && amount > 0 && hasMask
@@ -268,8 +276,11 @@ internal class BokehProcessor(
     private fun drawBlur(input: Input, amount: Float) {
         if (input.frame == null) {
             input.frame = Target(input.width, input.height)
-            input.blurIn = Target(max(1, input.width / 4), max(1, input.height / 4))
-            input.blurOut = Target(max(1, input.width / 4), max(1, input.height / 4))
+            val scale = minOf(1f, 480f / max(input.width, input.height))
+            val width = max(1, (input.width * scale).toInt())
+            val height = max(1, (input.height * scale).toInt())
+            input.blurIn = Target(width, height)
+            input.blurOut = Target(width, height)
         }
         val frame = input.frame!!
         frame.focus()
@@ -278,12 +289,14 @@ internal class BokehProcessor(
         horizontal.begin(identity)
         horizontal.bind("image", frame.id, 0)
         horizontal.bind("subject", input.mask, 1)
-        horizontal.step((1.2f + amount * 4.8f) / input.width, 0f)
+        // Use the same radius relative to the picture at HD, Full HD and UHD.
+        val step = (1.2f + amount * 4.8f) * minOf(input.width, input.height) / 1080f
+        horizontal.step(step / input.width, 0f)
         horizontal.draw()
         input.blurOut!!.focus()
         vertical.begin(identity)
         vertical.bind("image", input.blurIn!!.id, 0)
-        vertical.step(0f, (1.2f + amount * 4.8f) / input.height)
+        vertical.step(0f, step / input.height)
         vertical.draw()
     }
 
@@ -335,7 +348,9 @@ internal class BokehProcessor(
                         samples[(h - 1 - y) * w + x] = confidence[rotatedIndex(x, y, w, h, rotation)]
                     }
                 }
-                if (now - maskAt > 700) subject.clear()
+                val completed = SystemClock.elapsedRealtime()
+                if (completed - now >= 700) return@guard
+                if (completed - maskAt >= 700) subject.clear()
                 if (!subject.update(samples, maskPixels)) return@guard
                 current(pbuffer)
                 if (input.mask == 0) input.mask = texture(GL_TEXTURE_2D)
@@ -343,7 +358,7 @@ internal class BokehProcessor(
                 glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
                 glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, w, h, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, maskPixels)
                 glPixelStorei(GL_UNPACK_ALIGNMENT, 4)
-                maskAt = now
+                maskAt = completed
             }
         }
     }

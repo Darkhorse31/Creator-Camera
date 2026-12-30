@@ -22,10 +22,9 @@ cp -r LICENSE THIRD_PARTY_NOTICES.md licenses "$dest/"
 mkdir -p "$dest/.github/workflows"
 cp .github/workflows/publish.yml "$dest/.github/workflows/"
 mkdir -p "$dest/tests/monitor"
-if [[ "$branch" == builds/android-* ]]; then
-  mkdir -p "$dest/tests/android"
-  cp tests/android/{studio_layout.py,check_release.sh} "$dest/tests/android/"
-else
+mkdir -p "$dest/tests/android"
+cp tests/android/{studio_layout.py,check_release.sh} "$dest/tests/android/"
+if [[ "$branch" == builds/v* ]]; then
   cp tests/monitor/ConnectButtonTest.cs "$dest/tests/monitor/"
 fi
 url=$(git remote get-url origin)

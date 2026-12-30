@@ -1,19 +1,44 @@
 <p align="center">
-  <img src="icons/I-Studio.svg" alt="Creator Camera Studio logo" width="88" height="88">
+  <img src="icons/I-Studio.png" alt="Creator Camera icon" width="96" height="96">
 </p>
 
-# Creator Camera
+<h1 align="center">Creator Camera</h1>
 
-Record on Android, frame and control the camera from Windows, and copy a project's original MP4 clips over the local network.
+<p align="center">
+  An open-source Android video camera and Windows monitor for solo filmmakers, educators and creators.
+</p>
 
-[Download Android and Windows builds](https://github.com/Darkhorse31/Creator-Camera/releases/latest) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+<p align="center">
+  <a href="https://github.com/Darkhorse31/Creator-Camera/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Darkhorse31/Creator-Camera?color=ffbf29&label=Download"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-ffbf29"></a>
+</p>
+
+Set your phone on a tripod, frame the shot on your PC and start recording from your desk. Creator Camera saves original MP4s on Android, groups takes by video project and copies them to Windows over a local Wi-Fi network or phone hotspot. No account or cloud storage is required.
+
+- **Android capture** includes on-device background blur, focus and exposure locks, a timer, audio levels and clip review.
+- **Windows Monitor** lets you click the live picture to focus, start and stop a take, review it on the phone and copy the entire project.
+- **Local processing** keeps the camera effects on the phone. You approve the encrypted monitor connection on Android.
+
+## Downloads
+
+| Platform | Direct download | With licenses and notices |
+| --- | --- | --- |
+| Android 11+ | [Creator Camera APK](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.6.0/CreatorCamera-v0.6.0.apk) | [Android ZIP](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.6.0/CreatorCamera-v0.6.0.zip) |
+| Windows 10 or 11 | [Creator Monitor EXE](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.6.0/CreatorMonitor-v0.6.0.exe) | [Windows ZIP](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.6.0/CreatorMonitor-Windows-v0.6.0.zip) |
+
+**Upgrading from v0.5.0 or earlier?** Version 0.6.0 uses a new Android signing certificate. Before uninstalling the old app, copy each project's MP4s to your PC and check that they play. Uninstalling clears the local project list and settings. Android may also prevent the new installation from listing older clips. Install the new APK and create a project for new recordings.
+
+[Release notes and checksums](https://github.com/Darkhorse31/Creator-Camera/releases/latest) � [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+The Android signing certificate for v0.6.0 has SHA-256 fingerprint `8adb10b6540ad21704dec792b07e9bb20219b63ce2f6fbc9aff57356c5780ad8`.
 
 ## Start a project
 
 1. Install the APK on Android 11 or later and grant camera access. Grant microphone access for recorded audio.
 2. Tap **Create project** in the landscape viewfinder. Name the project and use the red shutter to record as many takes as needed.
-3. Open **Clips** to review recent takes. Tap the clip count for the full list. **Tools** and **Clips** each open one collapsible tray. Tap the active button again to return to the larger viewfinder.
-4. Tap the project name to switch between shoots. Recordings saved before project support are available in **Previous takes**. New recordings are grouped in project folders under `Movies/Creator Camera`.
+3. Open **Clips** to review recent takes. Tap the clip count for the full list. **Videos**, **Tools** and **Clips** open independently. Expand all three for the studio layout. Use **Create Video** to start a project and **Add Clip** to record another take in it. Collapse any panel to enlarge the viewfinder. The app remembers which panels are open.
+4. **Snapshot** saves the current preview as a JPEG under `Pictures/Creator Camera`. On smaller screens, scroll down in **Tools** to find it.
+5. Tap the project name to switch between shoots. Recordings saved before project support are available in **Previous takes**. New recordings are grouped in project folders under `Movies/Creator Camera`.
 
 ## Windows monitor
 
@@ -22,7 +47,7 @@ Record on Android, frame and control the camera from Windows, and copy a project
 3. Compare the pairing codes. Tap **Allow** on the phone only when they match. You can now frame your shot before pressing **Record** on the phone. The PC shows **REC** and elapsed time after recording starts.
 4. Press **F11** for full screen or **Esc** to leave it. **Mirror** flips the monitor image only. Tap **PC live · Stop** on the phone to turn off sharing. Closing the PC viewer leaves the phone available to approve another connection.
 
-Use Android 0.5.0 or later and [Windows Monitor 0.5.0](https://github.com/Darkhorse31/Creator-Camera/releases/tag/v0.5.0) for remote controls and project transfer. Use **Shared Wi-Fi** for a router and **Hotspot** for a phone-hosted network. If setup fails, use **Copy connection details**. E01 means the address was unreachable, E02 means the secure handshake failed, E03 means approval or the first frame was interrupted, and E04 means a running preview stopped. A new RSA certificate is created in memory each time PC monitor starts. Never approve mismatched codes.
+Use the [latest Android and Windows builds](https://github.com/Darkhorse31/Creator-Camera/releases/latest) for project transfer and local playback. Use **Shared Wi-Fi** for a router and **Hotspot** for a phone-hosted network. If setup fails, use **Copy connection details**. E01 means the address was unreachable, E02 means the secure handshake failed, E03 means approval or the first frame was interrupted, and E04 means a running preview stopped. A new RSA certificate is created in memory each time PC monitor starts. Never approve mismatched codes.
 
 The viewer uses .NET Framework 4.8 and a local TLS connection on TCP port 49531. The displayed pairing code ties the phone certificate to a fresh challenge from the viewer. Approval expires after 45 seconds. If the PC cannot connect, check the address and avoid guest networks that isolate devices.
 
@@ -32,7 +57,8 @@ The PC receives a reduced-size JPEG preview up to 800 pixels wide, camera status
 
 - After pairing, use **Record**, **Stop**, or **Center focus**. Click a point in the PC preview to focus there. A remote start uses the countdown and audio settings on Android.
 - Use **Pause preview** to suspend video on Windows while retaining the connection. **Review on phone** plays the active project's latest clip on Android. **Live camera on phone** returns to capture.
-- Stop recording and wait for saving to finish. On Windows, choose **Copy active project** and pick a destination. The Windows app copies all saved clips from the project currently selected on Android. **Open copied clips** opens the completed folder for playback or Premiere import. Preview pauses during the transfer and resumes afterward. The original clips stay on the phone.
+- Stop recording and wait for saving to finish. On Windows, choose **Copy active project** and pick a destination. The Windows app copies all saved clips from the project currently selected on Android. **Open folder** opens the completed folder for playback or Premiere import. Preview pauses during the transfer and resumes afterward. The original clips stay on the phone.
+- After copying a project, choose **Play on PC** to select an MP4 for the Windows video player.
 
 ## Build from source
 
@@ -46,20 +72,28 @@ To compile the Windows viewer on a PC with .NET Framework 4.8, run this command 
 
 ## Capture controls
 
-- **Bokeh OFF / Bokeh ON** selects whether the background blur is baked into the take. Open **Tools** and tap **Compare** to view the clean preview. Tap **Show bokeh** to return to the effect. The bokeh effect falls back to the clean frame when tracking is unavailable.
+- **Bokeh OFF / Bokeh ON** selects whether the background blur is baked into the take. Adjust **Blur** below the preview. Open **Tools** and tap **Compare** to view the clean preview. Tap **Show bokeh** to return to the effect. The bokeh effect falls back to the clean frame when tracking is unavailable.
 - When the phone reports face detection and supports autofocus regions, the largest detected face guides focus. The focus label reflects the camera’s reported state. Tap the preview to focus. **Lock focus** uses your last tap within five seconds, otherwise the center, and a preview tap can move a locked focus point. **Lock AE/WB** holds the available exposure and white-balance settings.
-- Set a 3-second or 10-second countdown to get in position. Blur, grid, countdown, and microphone settings persist locally. Each launch starts in Clean mode.
+- Set a 3-second or 10-second countdown to get in position. Blur, grid, countdown, and microphone settings persist locally. The app remembers the selected bokeh mode.
 - Grant microphone access and press Record again, or choose **Mic off** to capture silent video. The microphone meter reads CameraX peak amplitude during the take. The recording uses Android's active audio route. The app does not choose an input device.
 - CameraX prefers Full HD and requests 30 fps when advertised. In Clean mode, tap the resolution to switch to 4K when available. The app targets 18 Mbps for Full HD and 50 Mbps for 4K. Bokeh uses a Full HD target. If the preview fails, the app retries with simpler settings. Inspect the actual frame rate, codecs, and color tags from the encoded file on the target device.
 
 For a tripod shot, start with a chest-up frame in soft light and several feet between you and the wall. Tap **Bokeh OFF** to enable the effect, set blur to 35–45, and confirm **Bokeh tracking** before recording. Leave focus unlocked while moving. When no person is tracked the PC shows **Clean · looking for person**.
 
-The blur runs locally. ML Kit identifies people, then the app keeps the primary connected subject across successive frames. OpenGL ES applies a separable Gaussian blur with an edge-aware composite. The effect fades toward the clean frame if tracking is briefly lost. The same rendered effect feeds preview and recording.
+The blur runs locally. ML Kit identifies people, then the app keeps the primary connected subject across successive frames. OpenGL ES applies a resolution-scaled separable Gaussian blur with an edge-aware composite. The effect fades toward the clean frame if tracking is briefly lost. The same rendered effect feeds preview and recording.
 
 ## Camera acceptance check
 
 Film the same framing and lighting with the stock camera, Creator Camera in Clean, and Creator Camera in Bokeh. Watch head turns, hair, glasses, hand gestures, and objects held toward the lens at full size in Premiere. Then record a 20-minute bokeh take. Check that the clip saves, that audio stays in sync at both ends, and that sustained use does not cause unacceptable frame drops or heat. Check the microphone routing with each accessory you intend to use.
 
+## Contributing
+
+Creator Camera is available under the [MIT license](LICENSE). The [Android app](app/src/main/java/com/creatorcamera) uses Kotlin, CameraX, ML Kit and OpenGL ES. The [Windows viewer](windows/CreatorMonitor.cs) uses C# and Windows Forms.
+
+[Report a bug](https://github.com/Darkhorse31/Creator-Camera/issues) with the app versions, phone model, Android version, steps to reproduce and the result you expected. For monitor issues, include the Windows version and connection mode. Remove private addresses and filenames from diagnostics before posting.
+
+To contribute code, fork the repository, create a branch and open a pull request with the change and how you tested it. Run the Android tests and lint for camera changes. For monitor changes, follow the [pairing and transfer tests](tests/monitor/README.md). Include landscape screenshots for layout changes.
+
 ## Publishing a version
 
-Increment versionName and versionCode, test the build and commit the changes on main. Place the signed CreatorCamera-vX.Y.Z.apk and CreatorMonitor-vX.Y.Z.exe in a separate directory. Run `tools/publish.sh /absolute/build/directory "Release notes"` with GitHub CLI authenticated. This pushes main, creates a version draft and sends only the packages, notices, checksums and publication workflow to a separate builds/vX.Y.Z branch. GitHub Actions checks the packaged viewer on Windows, verifies the checksums and publishes the draft. For an Android-only update, append `--android-only` to the publishing command. Keep signing keys outside Git. Ordinary source pushes do not publish builds.
+Increment versionName and versionCode, test the build and commit the changes on main. Place the signed CreatorCamera-vX.Y.Z.apk and CreatorMonitor-vX.Y.Z.exe in a separate directory. Run `tools/publish.sh /absolute/build/directory "Release notes"` with GitHub CLI authenticated. This pushes main, creates a version draft and sends only the packages, notices, checksums and publication workflow to a separate builds/vX.Y.Z branch. GitHub Actions checks the Android layout at two landscape sizes, tests the packaged viewer on Windows, verifies the checksums and publishes the draft. For an Android-only update, append `--android-only` to the publishing command. Keep signing keys outside Git. Ordinary source pushes do not publish builds.

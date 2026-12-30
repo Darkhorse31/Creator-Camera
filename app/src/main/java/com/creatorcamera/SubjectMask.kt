@@ -60,7 +60,11 @@ internal class SubjectMask(private val width: Int, private val height: Int) {
             val value = if (labels[i] == best || edge) confidence[i].coerceIn(0f, 1f) else 0f
             // Soft edges merge with the previous sample. Strong changes follow motion quickly.
             val old = previous[i]
-            val filtered = if (kotlin.math.abs(value - old) > .38f) value else old * .35f + value * .65f
+            val filtered = when {
+                old == 0f || value == 0f -> value
+                kotlin.math.abs(value - old) > .38f -> value
+                else -> old * .6f + value * .4f
+            }
             previous[i] = filtered
             pixels.put((filtered * 255f).toInt().toByte())
         }

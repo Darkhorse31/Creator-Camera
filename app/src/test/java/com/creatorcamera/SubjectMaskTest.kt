@@ -5,6 +5,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SubjectMaskTest {
+    @Test fun softEdgesDampenJitterWithoutLeavingATrail() {
+        val tracker = SubjectMask(10, 10)
+        val pixels = ByteBuffer.allocate(100)
+        val samples = FloatArray(100)
+        for (y in 2..6) for (x in 1..5) samples[y * 10 + x] = .95f
+        samples[36] = .4f
+        assertTrue(tracker.update(samples, pixels))
+        assertEquals(102, pixels[36].toInt() and 255)
+        samples[36] = .2f
+        assertTrue(tracker.update(samples, pixels))
+        assertEquals(81, pixels[36].toInt() and 255)
+        samples[36] = 0f
+        assertTrue(tracker.update(samples, pixels))
+        assertEquals(0, pixels[36].toInt())
+    }
+
     @Test fun aBackgroundPersonDoesNotTakeOverAnEstablishedSubject() {
         val tracker = SubjectMask(20, 10)
         val pixels = ByteBuffer.allocate(200)

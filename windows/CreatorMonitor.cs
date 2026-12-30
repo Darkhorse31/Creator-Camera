@@ -213,6 +213,7 @@ internal sealed class CreatorMonitor : Form
     private readonly Button previewToggle = new Button();
     private readonly Button export = new Button();
     private readonly Button openExport = new Button();
+    private readonly Button playCopy = new Button();
     private readonly Button stop = new Button();
     private static readonly PrivateFontCollection inter = new PrivateFontCollection();
     private static FontFamily interRegular;
@@ -350,7 +351,7 @@ internal sealed class CreatorMonitor : Form
     {
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         SuspendLayout();
-        Text = "Creator Camera   /   Studio Monitor   0.5.0";
+        Text = "Creator Camera   /   Studio Monitor   0.6.0";
         AutoScaleDimensions = new SizeF(96f,96f);
         AutoScaleMode = AutoScaleMode.Dpi;
         BackColor = dark;
@@ -408,7 +409,27 @@ internal sealed class CreatorMonitor : Form
         phonePreview.Click += delegate { Queue(new MonitorRequest(phonePreview.Text == "Live camera on phone" ? (byte)5 : (byte)4)); };
         Place(remoteControls,export,"Copy active project",0,162,238,36,10,true);
         export.Click += delegate { ChooseExportFolder(); };
-        Place(remoteControls,openExport,"Open copied clips",0,204,238,36,10,false);
+        Place(remoteControls,openExport,"Open folder",0,204,115,36,9,false);
+        Place(remoteControls,playCopy,"Play on PC",123,204,115,36,9,false);
+        playCopy.Click += delegate {
+            using (var picker = new OpenFileDialog())
+            {
+                picker.Title = "Play a copied clip";
+                picker.InitialDirectory = lastExport;
+                picker.Filter = "MP4 video (*.mp4)|*.mp4";
+                picker.RestoreDirectory = true;
+                if (picker.ShowDialog(this) != DialogResult.OK) return;
+                if (!String.Equals(Path.GetExtension(picker.FileName), ".mp4", StringComparison.OrdinalIgnoreCase))
+                {
+                    SetNotice("Select an MP4 clip to play.");
+                    return;
+                }
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(picker.FileName) {
+                    UseShellExecute = true, Verb = "open"
+                }); }
+                catch (System.ComponentModel.Win32Exception) { SetNotice("Could not open the clip. Check the Windows MP4 player."); }
+            }
+        };
         openExport.Click += delegate {
             try { System.Diagnostics.Process.Start("explorer.exe", "\"" + lastExport + "\""); }
             catch (System.ComponentModel.Win32Exception) { SetNotice(lastExport); }
@@ -616,6 +637,7 @@ internal sealed class CreatorMonitor : Form
         previewToggle.Enabled = !transferring;
         export.Enabled = !transferring && !taking && !saving;
         openExport.Enabled = lastExport != null;
+        playCopy.Enabled = lastExport != null;
     }
 
     private void Receive(TcpClient client, IPAddress ip)
@@ -708,7 +730,7 @@ internal sealed class CreatorMonitor : Form
                     Disconnect(help[stage]);
                     Screen("CONNECTION   /   E0" + (stage+1), titles[stage], help[stage]);
                     phase.ForeColor = Color.Salmon;
-                    diagnostic = "Monitor 0.5.0 | " + titles[stage] + " | " + ip + ":49531 | " + cause.GetType().Name + " | " + cause.Message;
+                    diagnostic = "Monitor 0.6.0 | " + titles[stage] + " | " + ip + ":49531 | " + cause.GetType().Name + " | " + cause.Message;
                     copy.Text = "Copy connection details";
                     copy.Visible = true;
                     status.Text = failedTransfer ? "Project copy interrupted. Reconnect and retry." :
