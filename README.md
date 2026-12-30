@@ -1,6 +1,6 @@
 # Creator Camera
 
-[Download Android and Windows builds](https://github.com/Darkhorse31/videocameraapp/releases/latest) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Download Android and Windows builds](https://github.com/Darkhorse31/Creator-Camera/releases/latest) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 Creator Camera is a native Kotlin video camera for solo creators. It uses the default rear camera and records a landscape 16:9 clip to `Movies/Creator Camera`.
 
