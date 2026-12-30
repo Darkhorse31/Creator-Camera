@@ -18,6 +18,8 @@ import android.os.CountDownTimer
 import android.provider.MediaStore
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.params.MeteringRectangle
+import android.os.SystemClock
 import android.util.Log
 import android.util.Range
 import android.util.Rational
@@ -56,6 +58,7 @@ import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -87,6 +90,7 @@ class MainActivity : ComponentActivity() {
     private var provider: ProcessCameraProvider? = null
     private var camera: Camera? = null
     private var video: VideoCapture<Recorder>? = null
+    private var finder: Preview? = null
     private var processor: BokehProcessor? = null
     private var recording: Recording? = null
     private var countdown: CountDownTimer? = null
@@ -99,28 +103,47 @@ class MainActivity : ComponentActivity() {
     private var focusLocked = false
     private var timerSeconds = 3
     private var blur = 45
-    private var bokeh = true
+    private var bokeh = false
+    private var supports4K = false
+    private var prefer4K = false
+    private var compatibilityMode = false
+    private var previewRetry = false
+    private var fallbackMessage: String? = null
+    private var audioEnabled = true
+    private var takeWithAudio = false
     private var lastClip: Uri? = null
     private var aeLockSupported = false
     private var awbLockSupported = false
     private var fpsRequested = false
     private var recordingAudio = false
+    private lateinit var monitorButton: TextView
+    private lateinit var focusStatus: TextView
+    private var monitor: TripodMonitor? = null
+    private var faceRegion: MeteringRectangle? = null
+    private var manualUntil = 0L
+    private var lastSeen = 0L
+    private var recordingStarted = false
 
-    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (has(Manifest.permission.CAMERA)) startCamera()
+    private val previewWatchdog = Runnable {
+        if (!ready && camera != null && recording == null &&
+            lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            recoverCamera("Rear camera preview did not start.")
+        }
+    }
+
+    private val askForCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startCamera()
         else {
-            displayStatus.text = "Camera access is required. Tap Allow."
-            recordButton.text = "Allow"
-            recordButton.isEnabled = true
+            displayStatus.text = "Camera permission is required. Tap Allow to retry."
+            updateControls()
         }
     }
     private val askForMicrophone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted && ready && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
-            audioLabel.text = "Mic ready"
-            arm()
-        } else {
-            displayStatus.text = "Microphone access is required. Tap Record to retry."
-        }
+        audioEnabled = granted
+        prefs.edit().putBoolean("audio", granted).apply()
+        updateControls()
+        displayStatus.text = if (granted) "Microphone ready. Tap Record to start."
+            else "Microphone off. Tap Record for a silent video."
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -128,14 +151,31 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         timerSeconds = prefs.getInt("timer", 3)
         blur = prefs.getInt("blur", 45).coerceIn(0, 100)
-        bokeh = prefs.getBoolean("bokeh", true)
+        audioEnabled = prefs.getBoolean("audio", true)
         lastClip = prefs.getString("last_clip", null)?.let(Uri::parse)
         buildScreen()
         window.insetsController?.let {
             it.hide(WindowInsets.Type.systemBars())
             it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
-        if (has(Manifest.permission.CAMERA)) startCamera() else requestAccess()
+        preview.previewStreamState.observe(this) { state ->
+            if (state == PreviewView.StreamState.STREAMING && camera != null && !previewRetry) {
+                preview.removeCallbacks(previewWatchdog)
+                if (!ready) {
+                    ready = true
+                    if (recording == null && countdown == null) {
+                        displayStatus.text = fallbackMessage ?: idleMessage()
+                    }
+                    fallbackMessage = null
+                }
+            } else {
+                ready = false
+                watchForPreview()
+            }
+            updateControls()
+        }
+        if (has(Manifest.permission.CAMERA)) startCamera()
+        else askForCamera.launch(Manifest.permission.CAMERA)
     }
 
     private fun buildScreen() {
@@ -145,16 +185,23 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(14), dp(8), dp(14), dp(8))
         }
         val header = row(Gravity.CENTER_VERTICAL)
-        header.addView(label("Creator Camera", 19, INK, true), LinearLayout.LayoutParams(0, -2, 1f))
-        format = label("Rear camera · SDR", 12, MUTED, true)
-        header.addView(format)
+        monitorButton = button("PC monitor") { toggleMonitor() }
+        header.addView(monitorButton, LinearLayout.LayoutParams(dp(150), -1))
+        focusStatus = label("Auto focus", 12, INK, true).apply { gravity = Gravity.CENTER }
+        header.addView(focusStatus, LinearLayout.LayoutParams(0, -2, 1f))
+        format = button("Rear camera · SDR") {
+            prefer4K = !prefer4K
+            compatibilityMode = false
+            bind(false)
+        }.apply { setPadding(dp(10), 0, dp(10), 0) }
+        header.addView(format, LinearLayout.LayoutParams(-2, -1))
         time = label("00:00", 15, INK, true).apply {
             minWidth = dp(70)
             gravity = Gravity.END
             typeface = Typeface.MONOSPACE
         }
         header.addView(time)
-        root.addView(header, LinearLayout.LayoutParams(-1, dp(29)))
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(38)))
 
         val body = row(Gravity.CENTER_VERTICAL)
         val frame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -193,11 +240,7 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER
             setPadding(dp(10), 0, 0, 0)
         }
-        modeButton = button("") {
-            bokeh = !bokeh
-            prefs.edit().putBoolean("bokeh", bokeh).apply()
-            applyLook()
-        }
+        modeButton = button("") { bind(!bokeh) }
         recordButton = button("Record") { recordAction() }
         clipButton = button("Last clip") { openClip() }
         rail.addView(modeButton, railParams())
@@ -261,8 +304,15 @@ class MainActivity : ComponentActivity() {
         val status = row(Gravity.CENTER_VERTICAL)
         displayStatus = label("Opening rear camera…", 12, MUTED)
         status.addView(displayStatus, LinearLayout.LayoutParams(0, -2, 1f))
-        audioLabel = label(if (has(Manifest.permission.RECORD_AUDIO)) "Mic ready" else "Mic permission needed",
-            11, MUTED, true).apply { gravity = Gravity.END }
+        audioLabel = button("") {
+            if (!audioEnabled && !has(Manifest.permission.RECORD_AUDIO)) {
+                askForMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+            } else {
+                audioEnabled = !audioEnabled
+                prefs.edit().putBoolean("audio", audioEnabled).apply()
+                updateControls()
+            }
+        }.apply { setPadding(dp(8), 0, dp(8), 0) }
         status.addView(audioLabel)
         audioMeter = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -276,34 +326,89 @@ class MainActivity : ComponentActivity() {
         updateControls()
     }
 
+    private fun toggleMonitor() {
+        if (monitor != null) {
+            stopMonitor()
+            return
+        }
+        val session = TripodMonitor(this, preview, {
+            val state = when {
+                finishing -> "Saving"
+                recordingStarted -> "REC ${time.text}"
+                recording != null -> "Starting"
+                countdown != null -> "Countdown ${countdownNumber.text}"
+                else -> "Preview"
+            }
+            val mode = if (bokeh && maskReady && processor?.compare == false) "Bokeh" else "Clean"
+            "$state   |   ${focusStatus.text}   |   $mode   |   ${format.text}   |   ${audioLabel.text}"
+        }) { message ->
+            if (message == "Monitor unavailable" || message == "Connect to Wi-Fi first") {
+                stopMonitor()
+                displayStatus.text = message
+            } else {
+                monitorButton.text = message
+                monitorButton.background = tile(SELECTED)
+            }
+        }
+        monitor = session
+        session.start()
+    }
+
+    private fun stopMonitor() {
+        monitor?.stop()
+        monitor = null
+        monitorButton.text = "PC monitor"
+        monitorButton.background = tile(PANEL)
+    }
+
     private fun startCamera() {
-        recordButton.isEnabled = false
-        recordButton.text = "Record"
+        previewRetry = false
+        ready = false
         displayStatus.text = "Opening rear camera…"
+        updateControls()
+        if (provider != null) {
+            compatibilityMode = false
+            prefer4K = false
+            bind(false)
+            return
+        }
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
             if (isDestroyed || isFinishing) return@addListener
             try {
                 provider = future.get()
-                preview.post { if (!isDestroyed) bind(true) }
+                preview.post { if (!isDestroyed && !isFinishing) bind(false) }
             } catch (error: Exception) {
                 Log.e(TAG, "Could not load CameraX", error)
-                displayStatus.text = "Camera unavailable."
+                previewRetry = true
+                displayStatus.text = "Camera unavailable. Tap Retry."
+                updateControls()
             }
         }, main)
     }
 
     private fun bind(withEffect: Boolean) {
         val source = provider ?: return
+        preview.removeCallbacks(previewWatchdog)
         ready = false
+        previewRetry = false
+        bokeh = withEffect
+        camera?.let { Camera2CameraControl.from(it.cameraControl).clearCaptureRequestOptions() }
         camera = null
+        val previous = listOfNotNull(finder, video)
+        if (previous.isNotEmpty()) source.unbind(*previous.toTypedArray())
+        manualUntil = 0L
+        faceRegion = null
+        focusStatus.text = "Auto focus"
         video = null
+        finder = null
         lookLocked = false
+        lookChangePending = false
         focusLocked = false
         maskReady = false
-        source.unbindAll()
         processor?.close()
         processor = null
+        displayStatus.text = if (withEffect) "Starting bokeh preview…" else "Opening rear camera…"
         updateControls()
         try {
             val rotation = preview.display.rotation
@@ -317,18 +422,40 @@ class MainActivity : ComponentActivity() {
             )?.contains(Range(30, 30)) == true
             aeLockSupported = characteristics.getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE) == true
             awbLockSupported = characteristics.getCameraCharacteristic(CameraCharacteristics.CONTROL_AWB_LOCK_AVAILABLE) == true
-            val finder = Preview.Builder().setTargetRotation(rotation).build().also {
+            val previewBuilder = Preview.Builder().setTargetRotation(rotation)
+            lateinit var finder: Preview
+            if (!compatibilityMode) {
+                FaceFocus(main) { label, region ->
+                    if (this.finder === finder && ready && !isDestroyed) updateFaceFocus(label, region)
+                }.configure(previewBuilder, characteristics)
+            }
+            finder = previewBuilder.build().also {
                 it.setSurfaceProvider(preview.surfaceProvider)
             }
-            val recorder = Recorder.Builder().setQualitySelector(
-                QualitySelector.fromOrderedList(listOf(Quality.FHD, Quality.HD),
+            val supported = Recorder.getVideoCapabilities(selected).getSupportedQualities(DynamicRange.SDR)
+            supports4K = Quality.UHD in supported
+            val preferred = when {
+                compatibilityMode && Quality.HD in supported -> listOf(Quality.HD, Quality.SD)
+                compatibilityMode && Quality.SD in supported -> listOf(Quality.SD)
+                !withEffect && prefer4K && supports4K -> listOf(Quality.UHD, Quality.FHD, Quality.HD)
+                else -> listOf(Quality.FHD, Quality.HD)
+            }
+            val recorder = Recorder.Builder().apply {
+                if (!compatibilityMode) {
+                    when (preferred.first()) {
+                        Quality.UHD -> if (Quality.UHD in supported) setTargetVideoEncodingBitRate(50_000_000)
+                        Quality.FHD -> if (Quality.FHD in supported) setTargetVideoEncodingBitRate(18_000_000)
+                    }
+                }
+            }.setQualitySelector(
+                QualitySelector.fromOrderedList(preferred,
                     FallbackStrategy.lowerQualityOrHigherThan(Quality.HD))
             ).build()
             val capture = VideoCapture.Builder(recorder)
                 .setTargetRotation(rotation)
                 .setDynamicRange(DynamicRange.SDR)
                 .apply {
-                    if (fpsRequested) setTargetFrameRate(Range(30, 30))
+                    if (fpsRequested && !compatibilityMode) setTargetFrameRate(Range(30, 30))
                 }.build()
             val group = UseCaseGroup.Builder().setViewPort(viewport).addUseCase(finder).addUseCase(capture)
             if (withEffect) {
@@ -338,7 +465,9 @@ class MainActivity : ComponentActivity() {
                     onMaskReady = { hasMask -> main.execute {
                         if (!isDestroyed && processor === effect) {
                             maskReady = hasMask
-                            if (recording != null && !finishing && bokeh && blur > 0) displayStatus.text = idleMessage()
+                            if (recording != null && !finishing && bokeh && blur > 0) {
+                                displayStatus.text = bokehRecordingMessage()
+                            }
                             else if (ready && countdown == null && (displayStatus.text == MASK_WAIT || displayStatus.text == MASK_READY)) {
                                 displayStatus.text = idleMessage()
                             }
@@ -346,20 +475,51 @@ class MainActivity : ComponentActivity() {
                     } },
                 )
                 processor = effect
+                effect.strength = blur / 100f
                 group.addEffect(effect.effect)
             }
             camera = source.bindToLifecycle(this, selector, group.build())
             video = capture
-            ready = true
+            this.finder = finder
             val size = capture.resolutionInfo?.cropRect
-            val resolution = size?.let { "${maxOf(it.width(), it.height())}×${minOf(it.width(), it.height())}" } ?: "HD"
-            format.text = if (fpsRequested) "$resolution · 30 fps target · SDR" else "$resolution · Auto fps · SDR"
-            applyLook()
-            if (!withEffect) displayStatus.text = "Bokeh unavailable. Clean recording ready."
+            val resolution = size?.let { "${maxOf(it.width(), it.height())}×${minOf(it.width(), it.height())}" }
+                ?: "Auto resolution"
+            format.text = if (supports4K && !withEffect) "$resolution · SDR ▾" else "$resolution · SDR"
+            watchForPreview()
         } catch (error: Exception) {
             Log.e(TAG, "Camera binding failed", error)
-            if (withEffect) bind(false) else {
-                displayStatus.text = "Could not open the rear camera."
+            recoverCamera("Could not open the rear camera.")
+        }
+    }
+
+    private fun watchForPreview() {
+        preview.removeCallbacks(previewWatchdog)
+        if (!ready && camera != null && !previewRetry &&
+            lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            preview.postDelayed(previewWatchdog, 8_000L)
+        }
+    }
+
+    private fun recoverCamera(reason: String) {
+        when {
+            bokeh -> {
+                fallbackMessage = "Bokeh could not start. Clean camera ready."
+                bind(false)
+            }
+            prefer4K -> {
+                fallbackMessage = "4K could not start. Standard resolution ready."
+                prefer4K = false
+                bind(false)
+            }
+            !compatibilityMode -> {
+                fallbackMessage = "Camera ready in compatibility mode."
+                compatibilityMode = true
+                bind(false)
+            }
+            else -> {
+                previewRetry = true
+                ready = false
+                displayStatus.text = "$reason Tap Retry."
                 updateControls()
             }
         }
@@ -369,21 +529,54 @@ class MainActivity : ComponentActivity() {
         if (isDestroyed || processor == null) return
         Log.e(TAG, "Bokeh pipeline failed", error)
         if (recording != null) {
-            displayStatus.text = "Camera effect failed. Finishing this clip…"
+            fallbackAfterRecording = true
+            displayStatus.text = "Bokeh stopped. Saving this clip…"
             stopRecording()
         } else {
             cancelCountdown()
-            bind(false)
+            recoverCamera("Bokeh stopped.")
         }
-        fallbackAfterRecording = finishing
     }
 
     private var fallbackAfterRecording = false
 
+    private fun updateFaceFocus(label: String, region: MeteringRectangle?) {
+        val active = camera ?: return
+        val now = SystemClock.elapsedRealtime()
+        focusStatus.text = if (focusLocked) "Focus locked" else label
+        if (focusLocked || now < manualUntil || lookChangePending) return
+        if (region != null) lastSeen = now
+        val old = faceRegion?.rect
+        if (region == null && (old == null || now - lastSeen < 1200)) return
+        if (region != null && old != null) {
+            val current = region.rect
+            if (kotlin.math.abs(old.centerX() - current.centerX()) < old.width() / 4 &&
+                kotlin.math.abs(old.centerY() - current.centerY()) < old.height() / 4 &&
+                kotlin.math.abs(old.width() - current.width()) < old.width() / 3) return
+        }
+        faceRegion = region
+        applyFaceRegion(active, region)
+    }
+
+    private fun applyFaceRegion(active: Camera, region: MeteringRectangle?) {
+        val options = CaptureRequestOptions.Builder().apply {
+            if (region != null) setCaptureRequestOption(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(region))
+            if (aeLockSupported) setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, lookLocked)
+            if (awbLockSupported) setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, lookLocked)
+        }.build()
+        Camera2CameraControl.from(active.cameraControl).setCaptureRequestOptions(options)
+    }
+
     private fun focusAt(x: Float, y: Float, lock: Boolean) {
         val activeCamera = camera ?: return
-        if (!ready || countdown != null || finishing || recording != null) return
+        if (!ready || countdown != null || finishing || lookChangePending) return
+        manualUntil = SystemClock.elapsedRealtime() + 5000L
+        if (faceRegion != null) {
+            faceRegion = null
+            applyFaceRegion(activeCamera, null)
+        }
         if (focusLocked && !lock) {
+            manualUntil = 0L
             activeCamera.cameraControl.cancelFocusAndMetering()
             focusLocked = false
             updateControls()
@@ -429,7 +622,7 @@ class MainActivity : ComponentActivity() {
         }.build()
         lookChangePending = true
         updateControls()
-        val future = Camera2CameraControl.from(activeCamera.cameraControl).setCaptureRequestOptions(options)
+        val future = Camera2CameraControl.from(activeCamera.cameraControl).addCaptureRequestOptions(options)
         future.addListener({
             if (isDestroyed) return@addListener
             lookChangePending = false
@@ -448,13 +641,13 @@ class MainActivity : ComponentActivity() {
         }, main)
     }
 
-    private fun requestAccess() {
-        permissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
-    }
-
     private fun recordAction() {
         if (!has(Manifest.permission.CAMERA)) {
-            requestAccess()
+            askForCamera.launch(Manifest.permission.CAMERA)
+            return
+        }
+        if (previewRetry && recording == null) {
+            startCamera()
             return
         }
         if (countdown != null) {
@@ -467,7 +660,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (!ready || finishing) return
-        if (!has(Manifest.permission.RECORD_AUDIO)) {
+        if (audioEnabled && !has(Manifest.permission.RECORD_AUDIO)) {
             askForMicrophone.launch(Manifest.permission.RECORD_AUDIO)
             return
         }
@@ -517,7 +710,7 @@ class MainActivity : ComponentActivity() {
     @Suppress("MissingPermission")
     private fun beginRecording() {
         val recorder = video?.output ?: return
-        if (!ready || !has(Manifest.permission.RECORD_AUDIO)) {
+        if (!ready || !has(Manifest.permission.CAMERA)) {
             updateControls()
             return
         }
@@ -531,14 +724,15 @@ class MainActivity : ComponentActivity() {
             .setContentValues(values).build()
         try {
             time.text = "00:00"
-            audioLabel.text = "Mic starting"
+            takeWithAudio = audioEnabled && has(Manifest.permission.RECORD_AUDIO)
+            audioLabel.text = if (takeWithAudio) "Mic starting" else "Mic off"
             recordingAudio = false
-            recording = recorder.prepareRecording(this, options).withAudioEnabled().start(main, ::recordEvent)
+            val pending = recorder.prepareRecording(this, options)
+            recording = (if (takeWithAudio) pending.withAudioEnabled() else pending).start(main, ::recordEvent)
             displayStatus.text = "Starting take…"
         } catch (error: Exception) {
             Log.e(TAG, "Could not start recording", error)
             displayStatus.text = "Could not start recording."
-            audioLabel.text = "Mic ready"
         }
         updateControls()
     }
@@ -554,7 +748,8 @@ class MainActivity : ComponentActivity() {
         if (isDestroyed) return
         when (event) {
             is VideoRecordEvent.Start -> {
-                displayStatus.text = if (bokeh && processor != null && blur > 0) idleMessage() else "Recording clean."
+                recordingStarted = true
+                displayStatus.text = if (bokeh && blur > 0) bokehRecordingMessage() else "Recording clean."
             }
             is VideoRecordEvent.Status -> {
                 val stats = event.recordingStats
@@ -570,10 +765,15 @@ class MainActivity : ComponentActivity() {
                     audioLabel.text = if (peak >= 0.98) "Mic peak" else "${db.roundToInt()} dBFS"
                 } else {
                     audioMeter.progress = 0
-                    audioLabel.text = if (audio.hasError()) "Audio error" else "Mic starting"
+                    audioLabel.text = when {
+                        !takeWithAudio -> "Mic off"
+                        audio.hasError() -> "Audio error"
+                        else -> "Mic starting"
+                    }
                 }
             }
             is VideoRecordEvent.Finalize -> {
+                recordingStarted = false
                 recording = null
                 finishing = false
                 val uri = event.outputResults.outputUri
@@ -586,20 +786,27 @@ class MainActivity : ComponentActivity() {
                     lastClip = uri
                     prefs.edit().putString("last_clip", uri.toString()).apply()
                     if (event.hasError()) "Partial take saved. Review before using."
+                    else if (!takeWithAudio) "Silent take saved to Movies/Creator Camera."
                     else if (!recordingAudio) "Take saved. Check audio before using."
                     else "Take saved to Movies/Creator Camera."
                 } else {
                     Log.w(TAG, "Recording finalize error ${event.error}", event.cause)
-                    "Could not save this take."
+                    when (event.error) {
+                        VideoRecordEvent.Finalize.ERROR_INSUFFICIENT_STORAGE -> "Could not save. Free up storage and retry."
+                        VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA -> "No video was captured. Wait for the preview and retry."
+                        VideoRecordEvent.Finalize.ERROR_ENCODING_FAILED -> "Video encoder failed. Try Clean at standard resolution."
+                        else -> "Could not save this take."
+                    }
                 }
                 audioMeter.progress = 0
-                audioLabel.text = "Mic ready"
                 updateControls()
                 if (fallbackAfterRecording) {
                     fallbackAfterRecording = false
+                    fallbackMessage = "$message Clean camera ready."
                     bind(false)
+                } else {
+                    displayStatus.text = message
                 }
-                displayStatus.text = message
             }
         }
     }
@@ -616,22 +823,38 @@ class MainActivity : ComponentActivity() {
         else -> "Clean camera ready."
     }
 
+    private fun bokehRecordingMessage() = if (maskReady) "Recording with bokeh."
+        else "Recording clean until a person is tracked."
+
     private fun updateControls() {
         val adjustable = ready && recording == null && countdown == null && !finishing
         val cameraBlur = processor != null && bokeh
         modeButton.text = if (cameraBlur) "Bokeh" else "Clean"
-        modeButton.isEnabled = adjustable && processor != null
+        modeButton.isEnabled = adjustable
         modeButton.background = tile(if (cameraBlur) SELECTED else PANEL)
+        format.isEnabled = adjustable && !bokeh && supports4K
+        format.background = tile(if (format.isEnabled) SELECTED else PANEL)
+        format.contentDescription = if (format.isEnabled) "${format.text}. Switch Clean resolution." else format.text
+        audioLabel.isEnabled = adjustable
+        if (recording == null) {
+            audioLabel.text = when {
+                !audioEnabled -> "Mic off"
+                has(Manifest.permission.RECORD_AUDIO) -> "Mic on"
+                else -> "Mic permission"
+            }
+        }
         recordButton.text = when {
             !has(Manifest.permission.CAMERA) -> "Allow"
             finishing -> "Saving"
+            previewRetry -> "Retry"
             countdown != null -> "Cancel"
             recording != null -> "Stop"
             else -> "Record"
         }
         recordButton.background = tile(if (recording != null) RED else ACCENT)
         recordButton.setTextColor(if (recording != null) Color.WHITE else BACKGROUND)
-        recordButton.isEnabled = !has(Manifest.permission.CAMERA) || (ready && !finishing && !lookChangePending)
+        recordButton.isEnabled = !has(Manifest.permission.CAMERA) ||
+            (!finishing && (recording != null || countdown != null || previewRetry || (ready && !lookChangePending)))
         focusButton.text = if (focusLocked) "Focus locked" else "Lock focus"
         lockButton.text = if (lookLocked) "Look locked" else when {
             aeLockSupported && awbLockSupported -> "Lock AE/WB"
@@ -661,14 +884,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        watchForPreview()
+    }
+
     override fun onStop() {
+        stopMonitor()
+        ready = false
+        preview.removeCallbacks(previewWatchdog)
+        focusLocked = false
+        lookLocked = false
+        faceRegion = null
+        manualUntil = 0L
+        camera?.let { active ->
+            active.cameraControl.cancelFocusAndMetering()
+            Camera2CameraControl.from(active.cameraControl).clearCaptureRequestOptions()
+        }
         cancelCountdown()
         if (recording != null) stopRecording()
         super.onStop()
     }
 
     override fun onDestroy() {
-        provider?.unbindAll()
+        preview.removeCallbacks(previewWatchdog)
+        val bound = listOfNotNull(finder, video)
+        if (bound.isNotEmpty()) provider?.unbind(*bound.toTypedArray())
         processor?.close()
         recording?.close()
         super.onDestroy()

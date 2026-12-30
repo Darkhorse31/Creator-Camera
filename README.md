@@ -8,13 +8,30 @@ Open the project in Android Studio with Android SDK 35 and JDK 17 or 21, or run 
 
 Install the debug APK on an Android 11 or later device and grant camera and microphone permissions. Tap **Last clip** to open the most recent take. Use the Android file manager or USB file transfer to copy the MP4 to the computer running Premiere Pro.
 
+## Windows monitor
+
+1. Use the same Wi-Fi network for the PC and phone. The network must allow devices to communicate. Keep the phone in landscape with Creator Camera open.
+2. On the phone, tap **PC monitor**. Enter the displayed IPv4 address in CreatorMonitor.exe on Windows 10 or 11 and select **Connect**.
+3. Compare the pairing codes. Tap **Allow** on the phone only when they match. You can now frame your shot before pressing **Record** on the phone. The PC shows **REC** and elapsed time after recording starts.
+4. Press **F11** for full screen or **Esc** to leave it. **Mirror** flips the monitor image only. Tap **PC live · Stop** on the phone to turn off sharing. Closing the PC viewer leaves the phone available to approve another connection.
+
+The viewer uses .NET Framework 4.8 and a local TLS connection on TCP port 49531. The displayed pairing code ties the phone certificate to a fresh challenge from the viewer. Approval expires after 45 seconds. If the PC cannot connect, check the address and avoid guest networks that isolate devices.
+
+The PC receives a reduced-size JPEG preview up to 800 pixels wide, camera status, and audio levels. The phone records the original MP4. A Wi-Fi disconnect ends monitoring and the phone can continue recording. Leaving the Android camera app stops recording and turns off sharing.
+
+To compile the Windows viewer on a PC with .NET Framework 4.8, run this command in Command Prompt from the project root.
+
+```bat
+%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:winexe /optimize+ /r:System.Drawing.dll /r:System.Windows.Forms.dll /out:CreatorMonitor.exe windows\CreatorMonitor.cs
+```
+
 ## Capture controls
 
 - **Bokeh / Clean** selects whether the background blur is baked into the take. Hold **Hold clean** to compare the preview before recording. The bokeh effect falls back to the clean frame when tracking is unavailable.
-- Tap the preview to focus. **Lock focus** holds a successful focus at the center, and a preview tap can move a locked focus point. **Lock AE/WB** holds the available exposure and white-balance settings.
-- Set a 3-second or 10-second countdown to get in position. Blur, grid, countdown, and camera mode settings persist locally.
-- The microphone meter reads CameraX peak amplitude during the take. The recording uses Android's active audio route. The app does not choose an input device.
-- CameraX chooses a supported SDR recording profile, preferring FHD, and requests 30 fps when advertised. Inspect the actual frame rate, codecs, and color tags from the encoded file on the target device.
+- When the phone reports face detection and supports autofocus regions, the largest detected face guides focus. The focus label reflects the camera’s reported state. Tap the preview to focus. **Lock focus** holds a successful focus at the center, and a preview tap can move a locked focus point. **Lock AE/WB** holds the available exposure and white-balance settings.
+- Set a 3-second or 10-second countdown to get in position. Blur, grid, countdown, and microphone settings persist locally. Each launch starts in Clean mode.
+- Grant microphone access and press Record again, or choose **Mic off** to capture silent video. The microphone meter reads CameraX peak amplitude during the take. The recording uses Android's active audio route. The app does not choose an input device.
+- CameraX prefers Full HD and requests 30 fps when advertised. In Clean mode, tap the resolution to switch to 4K when available. The app targets 18 Mbps for Full HD and 50 Mbps for 4K. Bokeh uses a Full HD target. If the preview fails, the app retries with simpler settings. Inspect the actual frame rate, codecs, and color tags from the encoded file on the target device.
 
 The blur runs locally. A low-resolution frame supplies an ML Kit person mask, and OpenGL ES uses the mask to keep the subject sharp and reduce foreground color spill into the background blur. The same processing pipeline supplies the preview and the encoder.
 
