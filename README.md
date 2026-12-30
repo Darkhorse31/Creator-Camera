@@ -22,7 +22,7 @@ The PC receives a reduced-size JPEG preview up to 800 pixels wide, camera status
 To compile the Windows viewer on a PC with .NET Framework 4.8, run this command in Command Prompt from the project root.
 
 ```bat
-%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:winexe /win32icon:icons\A.ico /optimize+ /r:System.Drawing.dll /r:System.Windows.Forms.dll /out:CreatorMonitor.exe windows\CreatorMonitor.cs
+%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:winexe /win32icon:icons\I-Studio.ico /optimize+ /r:System.Drawing.dll /r:System.Windows.Forms.dll /out:CreatorMonitor.exe windows\CreatorMonitor.cs
 ```
 
 ## Capture controls
