@@ -1,0 +1,4 @@
+f5d91db72a7ba12ca69e6de0802f74e762c47a438856e54bec30050e08f4e9b3  CreatorCamera-v0.3.2.apk
+cb9c9cc00ee207d8b79c1bae86d2f6660a3fa983e9bc8349b9d7eaea54d02c5a  CreatorMonitor-v0.3.2.exe
+df92aade2752c602ea84c5f27cc7096ce7d706ef693ef857e9b73290808eb379  CreatorCamera-v0.3.2.zip
+a99e5b90310e0c4c451aea9c3a4b2c2a07565ccbdcd5e2a78816c90d9ba1efad  CreatorMonitor-Windows-v0.3.2.zip
