@@ -14,6 +14,8 @@ unzip -p "$dest/$apk" assets/LICENSE | cmp - LICENSE
 cp -r LICENSE THIRD_PARTY_NOTICES.md licenses "$dest/"
 mkdir -p "$dest/.github/workflows"
 cp .github/workflows/publish.yml "$dest/.github/workflows/"
+mkdir -p "$dest/tests/monitor"
+cp tests/monitor/ConnectButtonTest.cs "$dest/tests/monitor/"
 url=$(git remote get-url origin)
 (
   cd "$dest"
@@ -21,7 +23,7 @@ url=$(git remote get-url origin)
   zip -q "CreatorMonitor-Windows-$version.zip" "$exe" LICENSE THIRD_PARTY_NOTICES.md licenses/*.txt
   sha256sum "$apk" "$exe" *.zip > SHA256SUMS.txt
   git init -q
-  git add .github *.zip *.apk *.exe SHA256SUMS.txt LICENSE THIRD_PARTY_NOTICES.md licenses
+  git add .github tests/monitor/ConnectButtonTest.cs *.zip *.apk *.exe SHA256SUMS.txt LICENSE THIRD_PARTY_NOTICES.md licenses
   git -c user.name='Creator Camera' -c user.email='noreply@github.com' commit -qm "Publish $version"
 )
 git push origin main

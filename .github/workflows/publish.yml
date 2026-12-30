@@ -3,9 +3,29 @@ on:
   push:
     branches: ['builds/v*']
 permissions:
-  contents: write
+  contents: read
 jobs:
+  windows-smoke-test:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise Connect on the packaged .NET Framework viewer
+        shell: powershell
+        run: |
+          $version = $env:GITHUB_REF_NAME -replace '^builds/', ''
+          $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $compiler /nologo /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:ConnectButtonTest.exe tests/monitor/ConnectButtonTest.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\ConnectButtonTest.exe "CreatorMonitor-$version.exe"
+          exit $LASTEXITCODE
+
   release:
+    needs: windows-smoke-test
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
