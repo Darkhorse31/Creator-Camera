@@ -37,4 +37,21 @@ class SubjectMaskTest {
         assertTrue(tracker.update(next, pixels))
         assertTrue((pixels[3 * 20 + 12].toInt() and 255) > 200)
     }
+
+    @Test fun movingSubjectReleasesOldPixelsAndKeepsNewOnesSharp() {
+        val tracker = SubjectMask(32, 16)
+        val pixels = ByteBuffer.allocate(32 * 16)
+        for (left in listOf(2, 5, 10, 6, 3)) {
+            val confidence = FloatArray(32 * 16)
+            for (y in 3..12) for (x in left until left + 9) {
+                confidence[y * 32 + x] = .95f
+            }
+            assertTrue(tracker.update(confidence, pixels))
+            for (x in 0 until 32) {
+                val alpha = pixels[8 * 32 + x].toInt() and 255
+                if (x in left until left + 9) assertTrue(alpha > 230)
+                else assertEquals(0, alpha)
+            }
+        }
+    }
 }

@@ -355,7 +355,7 @@ internal sealed class CreatorMonitor : Form
     {
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         SuspendLayout();
-        Text = "Creator Camera   /   Studio Monitor   0.7.0";
+        Text = "Creator Camera   /   Studio Monitor   0.7.1";
         AutoScaleDimensions = new SizeF(96f,96f);
         AutoScaleMode = AutoScaleMode.Dpi;
         BackColor = dark;
@@ -749,7 +749,7 @@ internal sealed class CreatorMonitor : Form
                     Disconnect(help[stage]);
                     Screen("CONNECTION   /   E0" + (stage+1), titles[stage], help[stage]);
                     phase.ForeColor = Color.Salmon;
-                    diagnostic = "Monitor 0.7.0 | " + titles[stage] + " | " + ip + ":49531 | " + cause.GetType().Name + " | " + cause.Message;
+                    diagnostic = "Monitor 0.7.1 | " + titles[stage] + " | " + ip + ":49531 | " + cause.GetType().Name + " | " + cause.Message;
                     copy.Text = "Copy connection details";
                     copy.Visible = true;
                     status.Text = failedTransfer ? "Project copy interrupted. Reconnect and retry." :

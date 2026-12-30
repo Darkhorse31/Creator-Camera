@@ -23,16 +23,16 @@ Set your phone on a tripod, frame the shot on your PC and start recording from y
 
 | Platform | Direct download | With licenses and notices |
 | --- | --- | --- |
-| Android 11+ | [Creator Camera APK](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.0/CreatorCamera-v0.7.0.apk) | [Android ZIP](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.0/CreatorCamera-v0.7.0.zip) |
-| Windows 10 or 11 | [Creator Monitor EXE](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.0/CreatorMonitor-v0.7.0.exe) | [Windows ZIP](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.0/CreatorMonitor-Windows-v0.7.0.zip) |
+| Android 11+ | [Creator Camera APK](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.1/CreatorCamera-v0.7.1.apk) | [Android ZIP](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.1/CreatorCamera-v0.7.1.zip) |
+| Windows 10 or 11 | [Creator Monitor EXE](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.1/CreatorMonitor-v0.7.1.exe) | [Windows ZIP](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.1/CreatorMonitor-Windows-v0.7.1.zip) |
 
-**Updating from v0.6.0?** Install the v0.7.0 APK over your existing app. Both versions use the same Android signing key. Use the v0.7.0 Windows viewer for transfers of selected takes.
+**Updating from v0.6.0 or v0.7.0?** Install the v0.7.1 APK over your existing app. All three versions use the same Android signing key. Use the v0.7.1 Windows viewer for transfers of selected takes.
 
 **Upgrading from v0.5.0 or earlier?** Version 0.6.0 uses a new Android signing certificate. Before uninstalling the old app, copy each project's MP4s to your PC and check that they play. Uninstalling clears the local project list and settings. Android may also prevent the new installation from listing older clips. Install the new APK and create a project for new recordings.
 
 [Release notes and checksums](https://github.com/Darkhorse31/Creator-Camera/releases/latest) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-The Android signing certificate for v0.6.0 and v0.7.0 has SHA-256 fingerprint `8adb10b6540ad21704dec792b07e9bb20219b63ce2f6fbc9aff57356c5780ad8`.
+The Android signing certificate for v0.6.0, v0.7.0 and v0.7.1 has SHA-256 fingerprint `8adb10b6540ad21704dec792b07e9bb20219b63ce2f6fbc9aff57356c5780ad8`.
 
 ## Android recording workspace
 

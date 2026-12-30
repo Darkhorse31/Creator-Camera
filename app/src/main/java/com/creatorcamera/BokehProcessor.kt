@@ -47,7 +47,6 @@ internal class BokehProcessor(
     private var maskAt = -1000L
     private var maskBlend = 0f
     private var lastDraw = 0L
-    private var lastInference = -1000L
     private var maskReady = false
     private var errorReported = false
     private var closed = false
@@ -106,7 +105,6 @@ internal class BokehProcessor(
             active = input
             maskAt = -1000L
             maskBlend = 0f
-            lastInference = -1000L
             publishMaskState(false)
             inputCount++
             request.provideSurface(input.surface, worker) {
@@ -227,7 +225,7 @@ internal class BokehProcessor(
 
         val amount = strength
         val now = SystemClock.elapsedRealtime()
-        if (amount > 0 && !pendingMask && now - lastInference >= 65) runInference(input, now)
+        if (amount > 0 && !pendingMask) runInference(input, now)
         val maskAge = now - maskAt
         // Ease back into tracking after a missed detection, independent of camera FPS.
         val elapsed = (now - lastDraw).coerceIn(0L, 100L)
@@ -252,6 +250,7 @@ internal class BokehProcessor(
                 composite.bind("soft", input.blurOut!!.id, 1)
                 composite.bind("subject", input.mask, 2)
                 composite.scalar("freshness", freshness)
+                composite.step(0.018f, 0.018f * input.width / input.height)
                 composite.draw()
             } else {
                 copy(input, outputMatrix)
@@ -302,7 +301,7 @@ internal class BokehProcessor(
 
     private fun runInference(input: Input, now: Long) {
         if (input.analysis == null) {
-            val scale = 320f / max(input.width, input.height)
+            val scale = 288f / max(input.width, input.height)
             input.analysis = Target(max(1, (input.width * scale).toInt()), max(1, (input.height * scale).toInt()))
         }
         val target = input.analysis!!
@@ -327,7 +326,6 @@ internal class BokehProcessor(
         }
         val bitmap = Bitmap.createBitmap(colors, rotatedWidth, rotatedHeight, Bitmap.Config.ARGB_8888)
         pendingMask = true
-        lastInference = now
         segmenter.process(InputImage.fromBitmap(bitmap, 0)).addOnCompleteListener(worker) { result ->
             bitmap.recycle()
             pendingMask = false
@@ -352,13 +350,16 @@ internal class BokehProcessor(
                 if (completed - now >= 700) return@guard
                 if (completed - maskAt >= 700) subject.clear()
                 if (!subject.update(samples, maskPixels)) return@guard
+                // Keep the RGB reference paired with the mask until the next successful
+                // inference. Both use bottom-up GL rows, even for a rotated ML input.
+                for (i in 0 until w * h) pixels.put(i * 4 + 3, maskPixels[i])
                 current(pbuffer)
                 if (input.mask == 0) input.mask = texture(GL_TEXTURE_2D)
                 glBindTexture(GL_TEXTURE_2D, input.mask)
                 glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
-                glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, w, h, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, maskPixels)
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels)
                 glPixelStorei(GL_UNPACK_ALIGNMENT, 4)
-                maskAt = completed
+                maskAt = now
             }
         }
     }
@@ -498,7 +499,7 @@ private const val HORIZONTAL = """
         vec4 sum = vec4(0.0);
         for (int i = -7; i <= 7; i++) {
             vec2 p = uv + float(i) * offset;
-            float weight = (1.0 - smoothstep(0.12, 0.58, texture2D(subject, p).r)) * exp(-float(i * i) / 18.0);
+            float weight = (1.0 - smoothstep(0.12, 0.58, texture2D(subject, p).a)) * exp(-float(i * i) / 18.0);
             sum += vec4(texture2D(image, p).rgb, 1.0) * weight;
         }
         gl_FragColor = sum / 7.43;
@@ -522,12 +523,23 @@ private const val COMPOSITE = """
     uniform sampler2D image;
     uniform sampler2D soft;
     uniform float freshness;
+    uniform vec2 offset;
     uniform sampler2D subject;
     varying vec2 uv;
     void main() {
         vec3 sharp = texture2D(image, uv).rgb;
         vec4 background = texture2D(soft, uv);
-        float foreground = smoothstep(0.12, 0.60, texture2D(subject, uv).r);
+        vec4 reference = texture2D(subject, uv);
+        float foreground = smoothstep(0.12, 0.60, reference.a);
+        // A moving hand can enter the background between segmentation results.
+        // Protect changed pixels only near the tracked outline, so unrelated
+        // movement in the room does not bring the entire background into focus.
+        float nearby = max(max(texture2D(subject, uv + vec2(offset.x, 0.0)).a,
+                               texture2D(subject, uv - vec2(offset.x, 0.0)).a),
+                           max(texture2D(subject, uv + vec2(0.0, offset.y)).a,
+                               texture2D(subject, uv - vec2(0.0, offset.y)).a));
+        float motion = smoothstep(0.11, 0.32, length(sharp - reference.rgb));
+        foreground = max(foreground, motion * smoothstep(0.25, 0.75, nearby));
         float blend = freshness * (1.0 - foreground) * smoothstep(0.04, 0.26, background.a);
         gl_FragColor = vec4(mix(sharp, background.rgb / max(background.a, 0.001), blend), 1.0);
     }
