@@ -1,4 +1,5 @@
 """Exercise the capture workspace on an Android emulator through ADB."""
+import os
 import pathlib
 import re
 import subprocess
@@ -63,12 +64,13 @@ def preview_height(tree):
 
 
 out = pathlib.Path(sys.argv[1])
+package = "com.creatorcamera.test" if os.getenv("MONITOR_TEST") else "com.creatorcamera"
 out.mkdir(parents=True, exist_ok=True)
 for screen, density, name in [("1080x2400", "420", "wide"), ("640x1280", "320", "compact")]:
     adb("shell", "wm", "size", screen)
     adb("shell", "wm", "density", density)
-    adb("shell", "am", "force-stop", "com.creatorcamera")
-    adb("shell", "am", "start", "-W", "-n", "com.creatorcamera/.MainActivity")
+    adb("shell", "am", "force-stop", package)
+    adb("shell", "am", "start", "-W", "-n", f"{package}/com.creatorcamera.MainActivity")
     tree, _ = wait_for("Show camera tools")
     initial = preview_height(tree)
     assert initial > 0 and find(tree, "Record") is not None, "Capture controls unavailable"

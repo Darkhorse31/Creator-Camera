@@ -2,6 +2,7 @@
 set -euo pipefail
 version=${GITHUB_REF_NAME#builds/}
 version=${version#android-}
+if [[ "$version" == *-test ]]; then export MONITOR_TEST=1; fi
 mkdir -p android-layout
 adb install -g "CreatorCamera-$version.apk"
 adb logcat -c

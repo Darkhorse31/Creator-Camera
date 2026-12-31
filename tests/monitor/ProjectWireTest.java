@@ -68,6 +68,20 @@ class ProjectWireTest {
                 expect(in.read() == 3, "Preview after selected copy");
                 frame(out);
 
+                expect(in.read() == 8, "List clips");
+                out.writeInt(2);
+                for (String value : Arrays.asList("Session", "Take one.mp4", "Take two.mp4"))
+                    ProjectTransfer.INSTANCE.writeText(out, value);
+                out.flush();
+                expect(in.read() == 3, "Preview after listing");
+                frame(out);
+                expect(in.read() == 9 && in.readUnsignedShort() == 1, "Copy second clip");
+                ProjectTransfer.INSTANCE.write(out, "Session", Collections.singletonList(
+                    new ExportClip("Take two.mp4", second.length, () -> new ByteArrayInputStream(second))), () -> false);
+                out.flush();
+                expect(in.read() == 3, "Preview after single clip");
+                frame(out);
+
                 expect(in.read() == 5, "Interrupted export");
                 try {
                     ProjectTransfer.INSTANCE.write(out, "Interrupted", Collections.singletonList(

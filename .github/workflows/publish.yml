@@ -73,7 +73,7 @@ jobs:
           set -eu
           version=${GITHUB_REF_NAME#builds/}
           version=${version#android-}
-          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-test)?$ ]]
           sha256sum -c SHA256SUMS.txt
           test "$(gh release view "$version" --json isDraft --jq .isDraft)" = true
           assets=("CreatorCamera-$version.apk" "CreatorCamera-$version.zip" SHA256SUMS.txt)
@@ -81,4 +81,8 @@ jobs:
             assets+=("CreatorMonitor-Windows-$version.zip" "CreatorMonitor-$version.exe")
           fi
           gh release upload "$version" "${assets[@]}"
-          gh release edit "$version" --draft=false --latest
+          if [[ "$version" == *-test ]]; then
+            gh release edit "$version" --draft=false --prerelease --latest=false
+          else
+            gh release edit "$version" --draft=false --latest
+          fi

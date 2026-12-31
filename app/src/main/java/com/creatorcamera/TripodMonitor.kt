@@ -171,6 +171,8 @@ internal class TripodMonitor(
         val input = DataInputStream(client.inputStream)
         val jpeg = ByteArrayOutputStream()
         var awaitingSave = false
+        var listedProject: Project? = null
+        var listedClips = emptyList<Clip>()
         while (!stopped) {
             val request = input.read()
             if (awaitingSave) {
@@ -190,8 +192,15 @@ internal class TripodMonitor(
                     output.flush()
                     continue
                 }
-                5, 6 -> {
-                    awaitingSave = export(output, request == 6)
+                5, 6, 8, 9 -> {
+                    val index = if (request == 9) input.readUnsignedShort() else null
+                    val project = onMain(projectForExport)
+                    val clips = export(output, project, request, listedProject, index?.let { listedClips.getOrNull(it) })
+                    if (request == 8) {
+                        listedProject = project
+                        listedClips = clips.orEmpty()
+                    }
+                    awaitingSave = request == 6 && clips != null
                     output.flush()
                     continue
                 }
@@ -207,7 +216,8 @@ internal class TripodMonitor(
                         picture = runCatching { preview.bitmap }.getOrNull()
                     }
                     val count = selection().size
-                    info = if (count == 0) status() else status() + "   |   CC_PICK_" + count
+                    info = status() + "   |   CC_CLIPS_1"
+                    if (count > 0) info += "   |   CC_PICK_" + count
                 } finally {
                     captured.countDown()
                 }
@@ -241,22 +251,25 @@ internal class TripodMonitor(
         }
     }
 
-    private fun export(output: DataOutputStream, selected: Boolean): Boolean {
-        val project = onMain(projectForExport)
+    private fun export(output: DataOutputStream, project: Project?, request: Int,
+                       listedProject: Project?, chosen: Clip?): List<Clip>? {
+        val selected = request == 6
         if (!selected && onMain { selection().isNotEmpty() } == true) {
             output.writeInt(-1)
             writeText(output, "Use Copy selected in the updated Windows monitor, or cancel the request on Android.")
-            return false
+            return null
         }
         // Snapshot the selection on the UI thread. A cancelled selection must never fall back to all clips.
-        val clips = when {
+        val available = when {
             project == null -> null
             selected -> onMain(selection)
             else -> runCatching { projects.clips(project) }.getOrNull()
         }
+        val clips = if (request == 9) available?.filter { project == listedProject && it == chosen } else available
         val refusal = when {
             project == null -> "Select a project and finish recording before exporting."
             clips == null -> "The phone could not read this project."
+            request == 9 && clips.size != 1 -> "Project or clip changed. Choose the clip again."
             selected && clips.isEmpty() -> "The selection was cancelled. Select takes on Android."
             clips.isEmpty() -> "There are no saved clips in this project."
             clips.size > 10000 -> "This project exceeds the 10,000 clip export limit."
@@ -266,17 +279,23 @@ internal class TripodMonitor(
             output.writeInt(-1)
             writeText(output, refusal)
             if (selected) post { sync(-1, refusal) }
-            return false
+            return null
         }
         checkNotNull(project)
         checkNotNull(clips)
+        if (request == 8) {
+            output.writeInt(clips.size)
+            writeText(output, project.name)
+            for (clip in clips) writeText(output, clip.name.take(180))
+            return clips
+        }
         if (selected) post { sync(0, "Sending ${clips.size} clips to PC") }
         ProjectTransfer.write(output, project.name, clips.asReversed().map { clip ->
             ExportClip(clip.name, clip.bytes) { activity.contentResolver.openInputStream(clip.uri) }
         }, progress = { percent ->
             if (selected) post { sync(percent, "Sending ${clips.size} clips to PC  ·  $percent%") }
         }) { stopped }
-        return selected
+        return clips
     }
 
     fun stop() {

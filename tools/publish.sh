@@ -9,6 +9,7 @@ test "$(git branch --show-current)" = main
 branch="builds/$version"
 case "${3:-}" in
   --android-only) branch="builds/android-$version" ;;
+  --monitor-test) version="$version-test"; branch="builds/$version" ;;
   "") ;;
   *) printf 'Unknown option %s\n' "$3" >&2; exit 1 ;;
 esac

@@ -52,7 +52,9 @@ The Android signing certificate for v0.6.0, v0.7.0 and v0.7.1 has SHA-256 finger
 
 ### Send selected takes to Windows
 
-Pair the phone and PC using the steps below. With the updated viewer connected, select takes on Android and tap **Send Selected to PC**. On Windows, click **Copy selected** and choose a folder. Progress reaches 100% when Windows confirms the folder is saved.
+To choose one take from Windows, update both apps, select the project on Android and finish recording. On the paired Windows monitor, click **Copy a clip**, select a filename and choose a destination folder. Windows saves just that take in a new project subfolder.
+
+To choose takes on Android, pair the phone and PC using the steps below. With the updated viewer connected, select takes on Android and tap **Send Selected to PC**. On Windows, click **Copy selected** and choose a folder. Progress reaches 100% when Windows confirms the folder is saved.
 
 Choose **Cancel request** on Android to clear a pending selection before copying. To copy every take, use the Windows project copy button with no selection request pending. Older versions of the viewer support whole-project copies only.
 
@@ -79,6 +81,8 @@ The PC receives a reduced-size JPEG preview up to 800 pixels wide, camera status
 ## Build from source
 
 Open the Android project in Android Studio with Android SDK 35 and JDK 17 or 21, or run `./gradlew assembleDebug`. The APK is in `app/build/outputs/apk/debug/`. Run `./gradlew testDebugUnitTest lintDebug` for Android tests and lint.
+
+For a separate **Creator Camera Test** installation, run `./gradlew -PmonitorTest assembleRelease` and sign the APK with a test key. This build uses `com.creatorcamera.test`. Record two takes in the test app, then use **Copy a clip** on Windows and verify that the destination contains only the chosen take. Use `--monitor-test` as the third argument to `tools/publish.sh` to publish the pair as a prerelease with the `-test` suffix.
 
 To compile the Windows viewer on a PC with .NET Framework 4.8, run this command in Command Prompt from the project root.
 

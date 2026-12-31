@@ -11,8 +11,14 @@ android {
         applicationId = "com.creatorcamera"
         minSdk = 30
         targetSdk = 34
-        versionCode = 13
-        versionName = "0.7.1"
+        versionCode = 14
+        versionName = "0.7.2"
+        val monitorTest = providers.gradleProperty("monitorTest").isPresent
+        if (monitorTest) {
+            applicationIdSuffix = ".test"
+            versionNameSuffix = "-test"
+        }
+        manifestPlaceholders["appLabel"] = if (monitorTest) "Creator Camera Test" else "Creator Camera"
     }
 
     compileOptions {

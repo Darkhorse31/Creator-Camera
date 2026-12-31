@@ -54,7 +54,8 @@ internal static class MonitorProtocol
 
     public static void Receive(TcpClient client, IPAddress ip, Action<string> showCode, Action<string, byte[]> showFrame, Action secure = null,
         Func<MonitorRequest> pending = null, Func<bool> showPreview = null,
-        Action<string> feedback = null, Action<string> saved = null)
+        Action<string> feedback = null, Action<string> saved = null,
+        Action<string, string[]> showClips = null)
     {
         if (!client.ConnectAsync(ip, 49531).Wait(7000)) throw new TimeoutException();
         client.NoDelay = true;
@@ -82,11 +83,25 @@ internal static class MonitorProtocol
                     MonitorRequest command = remote && pending != null ? pending() : null;
                     if (command != null)
                     {
-                        if (command.Destination != null)
+                        if (command.Action == 8)
+                        {
+                            tls.WriteByte(8);
+                            int count = ReadCount(reader, feedback);
+                            if (count > 0)
+                            {
+                                var project = Text(reader);
+                                var names = new string[count];
+                                for (int i = 0; i < count; i++) names[i] = Text(reader);
+                                showClips(project, names);
+                            }
+                        }
+                        else if (command.Destination != null)
                         {
                             bool selected = command.Action == 6;
-                            tls.WriteByte(selected ? (byte)6 : (byte)5);
-                            var folder = ReceiveProject(reader, command.Destination, feedback);
+                            if (command.Action == 9)
+                                tls.Write(new byte[] { 9, (byte)(command.X >> 8), (byte)command.X }, 0, 3);
+                            else tls.WriteByte(selected ? (byte)6 : (byte)5);
+                            var folder = ReceiveProject(reader, command.Destination, feedback, command.Action == 9);
                             // Confirm only after ReceiveProject has committed the entire folder.
                             if (folder != null && selected) tls.WriteByte(7);
                             if (folder != null && saved != null) saved(folder);
@@ -133,16 +148,24 @@ internal static class MonitorProtocol
         return safe.Length == 0 ? "Project" : safe;
     }
 
-    private static string ReceiveProject(BinaryReader reader, string destination, Action<string> feedback)
+    private static int ReadCount(BinaryReader reader, Action<string> feedback)
     {
         int count = IPAddress.NetworkToHostOrder(reader.ReadInt32());
         if (count == -1)
         {
             var error = Text(reader);
             if (feedback != null) feedback(error);
-            return null;
+            return -1;
         }
         if (count <= 0 || count > 10000) throw new InvalidDataException("Invalid project size.");
+        return count;
+    }
+
+    private static string ReceiveProject(BinaryReader reader, string destination, Action<string> feedback, bool single)
+    {
+        int count = ReadCount(reader, feedback);
+        if (count == -1) return null;
+        if (single && count != 1) throw new InvalidDataException("Expected one clip.");
         var project = SafeName(Text(reader));
         var suffix = DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
         var folder = Path.Combine(destination, project + "-" + suffix);
@@ -216,6 +239,7 @@ internal sealed class CreatorMonitor : Form
     private readonly Button phonePreview = new Button();
     private readonly Button previewToggle = new Button();
     private readonly Button export = new Button();
+    private readonly Button copyClip = new Button();
     private readonly Button openExport = new Button();
     private readonly Button playCopy = new Button();
     private readonly Button stop = new Button();
@@ -355,7 +379,7 @@ internal sealed class CreatorMonitor : Form
     {
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         SuspendLayout();
-        Text = "Creator Camera   /   Studio Monitor   0.7.1";
+        Text = "Creator Camera   /   Studio Monitor   0.7.2";
         AutoScaleDimensions = new SizeF(96f,96f);
         AutoScaleMode = AutoScaleMode.Dpi;
         BackColor = dark;
@@ -409,8 +433,11 @@ internal sealed class CreatorMonitor : Form
             previewEnabled = !previewEnabled;
             previewToggle.Text = previewEnabled ? "Pause preview" : "Resume preview";
         };
-        Place(remoteControls,phonePreview,"Review on phone",0,120,238,36,10,false);
+        Place(remoteControls,phonePreview,"Review on phone",0,120,238,36,9,false);
         phonePreview.Click += delegate { Queue(new MonitorRequest(phonePreview.Text == "Live camera on phone" ? (byte)5 : (byte)4)); };
+        Place(remoteControls,copyClip,"Copy a clip",123,120,115,36,9,true);
+        copyClip.Visible = false;
+        copyClip.Click += delegate { Queue(new MonitorRequest(8)); };
         Place(remoteControls,export,"Copy active project",0,162,238,36,10,true);
         export.Click += delegate { ChooseExportFolder(); };
         Place(remoteControls,openExport,"Open folder",0,204,115,36,9,false);
@@ -598,25 +625,46 @@ internal sealed class CreatorMonitor : Form
             if (pending != null) return;
             pending = request;
         }
-        if (request.Destination != null)
+        if (request.Destination != null || request.Action == 8)
         {
             transferring = true;
-            SetNotice("Preparing project transfer…");
+            SetNotice(request.Action == 8 ? "Loading clips…" : "Preparing transfer…");
             UpdateRemoteButtons(false, false, false);
         }
     }
 
-    private void ChooseExportFolder()
+    private void ChooseClip(string project, string[] names)
     {
+        using (var dialog = new Form { Text = "Copy a clip — " + project, ClientSize = new Size(480, 340),
+            StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false,
+            FormBorderStyle = FormBorderStyle.FixedDialog })
+        {
+            var list = new ListBox { Dock = DockStyle.Fill, HorizontalScrollbar = true, Font = StudioFont(10, false) };
+            list.Items.AddRange(names);
+            var copy = new Button { Text = "Choose folder…", Dock = DockStyle.Bottom, Height = 40,
+                DialogResult = DialogResult.OK, Enabled = false };
+            list.SelectedIndexChanged += delegate { copy.Enabled = list.SelectedIndex >= 0; };
+            dialog.Controls.Add(list);
+            dialog.Controls.Add(copy);
+            dialog.AcceptButton = copy;
+            if (dialog.ShowDialog(this) == DialogResult.OK && list.SelectedIndex >= 0)
+                ChooseExportFolder(list.SelectedIndex);
+        }
+    }
+
+    private void ChooseExportFolder(int clipIndex = -1)
+    {
+        var client = active;
         int count = selectedCount;
         using (var picker = new FolderBrowserDialog())
         {
-            picker.Description = count > 0
+            picker.Description = clipIndex >= 0 ? "Choose where to save this clip." : count > 0
                 ? String.Format("Save {0} selected clips from Android to this folder.", count)
                 : "Choose where to save all clips in the active project on Android.";
             picker.ShowNewFolderButton = true;
-            if (picker.ShowDialog(this) == DialogResult.OK)
-                Queue(new MonitorRequest(count > 0 ? (byte)6 : (byte)0, destination: picker.SelectedPath));
+            if (picker.ShowDialog(this) == DialogResult.OK && active == client)
+                Queue(clipIndex >= 0 ? new MonitorRequest(9, (ushort)clipIndex, destination: picker.SelectedPath)
+                    : new MonitorRequest(count > 0 ? (byte)6 : (byte)0, destination: picker.SelectedPath));
         }
     }
 
@@ -645,6 +693,7 @@ internal sealed class CreatorMonitor : Form
         previewToggle.Enabled = !transferring;
         export.Text = selectedCount > 0 ? String.Format("Copy selected ({0})", selectedCount) : "Copy active project";
         export.Enabled = !transferring && !taking && !saving;
+        copyClip.Enabled = export.Enabled && selectedCount == 0;
         openExport.Enabled = lastExport != null;
         playCopy.Enabled = lastExport != null;
     }
@@ -678,6 +727,11 @@ internal sealed class CreatorMonitor : Form
                             selectedCount = count;
                             info = info.Substring(0, position);
                         }
+                        const string clipsMarker = "   |   CC_CLIPS_1";
+                        bool canList = info.EndsWith(clipsMarker, StringComparison.Ordinal);
+                        if (canList) info = info.Substring(0, info.Length - clipsMarker.Length);
+                        copyClip.Visible = canList;
+                        phonePreview.Width = canList ? 115 : 238;
                         if (transferring) transferring = false;
                         remoteControls.Visible = true;
                         UpdateRemoteButtons(info.StartsWith("REC ") || info.StartsWith("Countdown ") ||
@@ -728,7 +782,13 @@ internal sealed class CreatorMonitor : Form
                 folder => Invoke((Action)delegate {
                     if (active != client) return;
                     lastExport = folder;
-                    SetNotice("Project copied  ·  " + folder);
+                    SetNotice("Copy saved  ·  " + folder);
+                }),
+                (project, names) => BeginInvoke((Action)delegate {
+                    if (active != client) return;
+                    transferring = false;
+                    noticeUntil = DateTime.MinValue;
+                    ChooseClip(project, names);
                 }));
         }
         catch (Exception exception)
@@ -749,7 +809,7 @@ internal sealed class CreatorMonitor : Form
                     Disconnect(help[stage]);
                     Screen("CONNECTION   /   E0" + (stage+1), titles[stage], help[stage]);
                     phase.ForeColor = Color.Salmon;
-                    diagnostic = "Monitor 0.7.1 | " + titles[stage] + " | " + ip + ":49531 | " + cause.GetType().Name + " | " + cause.Message;
+                    diagnostic = "Monitor 0.7.2 | " + titles[stage] + " | " + ip + ":49531 | " + cause.GetType().Name + " | " + cause.Message;
                     copy.Text = "Copy connection details";
                     copy.Visible = true;
                     status.Text = failedTransfer ? "Project copy interrupted. Reconnect and retry." :
