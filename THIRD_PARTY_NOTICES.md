@@ -10,4 +10,8 @@ The MIT license covers the original Creator Camera Android and Windows code, doc
 - [JUnit 4](https://github.com/junit-team/junit4) is a test dependency under the Eclipse Public License 1.0.
 - Windows uses the separately installed Microsoft .NET Framework. Its license is independent of this project.
 
+## Optional Windows background blur
+
+The Windows ZIP includes the editor and setup scripts. Setup separately downloads the [Robust Video Matting](https://github.com/PeterL1n/RobustVideoMatting) MobileNetV3 model by Shanchuan Lin and collaborators, [PyTorch](https://pytorch.org/), [PyAV](https://pyav.org/), [NumPy](https://numpy.org/), [Pillow](https://python-pillow.org/) and their dependencies. The model and runtimes retain their upstream licenses. They are installed locally and are excluded from the release archives.
+
 See app/build.gradle.kts for direct dependency versions. Run ./gradlew :app:dependencies --configuration releaseRuntimeClasspath for the resolved runtime dependency tree.

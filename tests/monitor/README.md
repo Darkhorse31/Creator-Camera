@@ -19,3 +19,5 @@ java -cp "$CP" tests/monitor/ProjectWireTest.java mono ProjectWireTest.exe /path
 ```
 
 The fixture checks recording commands, phone review, returning to the live camera, focus coordinates and status updates with preview paused. It also verifies empty-project refusal, byte-for-byte transfer of a project and a selected take, Windows save confirmation, progress reporting and cleanup after interruption.
+
+For the optional RTX editor, run `windows\build\blur\Scripts\python.exe tests\monitor\blur_test.py "take.mp4"` from the project root, pointing to the Python environment installed beside the viewer. Use a short SDR clip of a person with a detailed background and audio. The test compares zero and strong blur, cancels a render, checks export timing, dimensions and audio packets, and verifies overwrite protection.

@@ -475,6 +475,10 @@ internal sealed class CreatorMonitor : Form
         top.Width = ClientSize.Width-controls.Width;
         Place(top,phase,"SETUP",24,13,285,42,10,true);
         phase.ForeColor = amber;
+        var blur = new Button();
+        Place(top,blur,"Background blur",top.Width-343,15,156,38,10,true);
+        blur.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        blur.Click += EditBlur;
         var full = new Button();
         Place(top,full,"Full screen   F11",top.Width-177,15,153,38,10,false);
         full.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -530,6 +534,32 @@ internal sealed class CreatorMonitor : Form
             if (e.KeyCode == Keys.F11 || (fullScreen && e.KeyCode == Keys.Escape)) ToggleFullScreen();
         };
         FormClosed += delegate { Disconnect("Disconnected"); };
+    }
+
+    private void EditBlur(object sender, EventArgs e)
+    {
+        var root = Application.StartupPath;
+        var python = Path.Combine(root, @"blur\Scripts\pythonw.exe");
+        var editor = Path.Combine(root, "blur_editor.py");
+        if (!File.Exists(editor) || !File.Exists(python) || !File.Exists(Path.Combine(root, @"blur\portrait.pt")))
+        {
+            MessageBox.Show(this, "Extract the Windows ZIP and run setup_blur.py once with Python 3.12. " +
+                "Background blur requires an NVIDIA RTX GPU and about 10 GB of free space.", "Background blur");
+            return;
+        }
+        using (var picker = new OpenFileDialog())
+        {
+            picker.Title = "Choose a recording for background blur";
+            picker.Filter = "MP4 video (*.mp4)|*.mp4";
+            picker.InitialDirectory = lastExport;
+            picker.RestoreDirectory = true;
+            if (picker.ShowDialog(this) != DialogResult.OK) return;
+            try {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(python,
+                    "-I \"" + editor + "\" \"" + picker.FileName + "\"") { UseShellExecute = false });
+            }
+            catch (System.ComponentModel.Win32Exception error) { MessageBox.Show(this, error.Message, "Background blur"); }
+        }
     }
 
     private void SuggestGateway()

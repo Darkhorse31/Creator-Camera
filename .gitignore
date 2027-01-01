@@ -1,6 +1,8 @@
 .gradle/
 .kotlin/
 **/build/
+windows/blur/
+__pycache__/
 local.properties
 
 *.keystore

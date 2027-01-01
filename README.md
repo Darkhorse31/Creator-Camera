@@ -23,16 +23,16 @@ Set your phone on a tripod, frame the shot on your PC and start recording from y
 
 | Platform | Direct download | With licenses and notices |
 | --- | --- | --- |
-| Android 11+ | [Creator Camera APK](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.1/CreatorCamera-v0.7.1.apk) | [Android ZIP](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.1/CreatorCamera-v0.7.1.zip) |
-| Windows 10 or 11 | [Creator Monitor EXE](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.1/CreatorMonitor-v0.7.1.exe) | [Windows ZIP](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.1/CreatorMonitor-Windows-v0.7.1.zip) |
+| Android 11+ | [Creator Camera APK](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.2/CreatorCamera-v0.7.2.apk) | [Android ZIP](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.2/CreatorCamera-v0.7.2.zip) |
+| Windows 10 or 11 | [Creator Monitor EXE](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.2/CreatorMonitor-v0.7.2.exe) | [Windows ZIP](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.2/CreatorMonitor-Windows-v0.7.2.zip) |
 
-**Updating from v0.6.0 or v0.7.0?** Install the v0.7.1 APK over your existing app. All three versions use the same Android signing key. Use the v0.7.1 Windows viewer for transfers of selected takes.
+**Android upgrade from v0.7.1 or earlier:** v0.7.2 uses a new signing certificate. Before uninstalling, copy every project to your PC, including any takes in Creator Camera Test. Check the file counts and play the copies. Uninstalling removes the project list and settings. Android may prevent the new installation from listing older takes. Uninstall the old regular app, install the v0.7.2 APK and create a new project. Creator Camera Test is a separate installation. You can keep it alongside the stable app.
 
-**Upgrading from v0.5.0 or earlier?** Version 0.6.0 uses a new Android signing certificate. Before uninstalling the old app, copy each project's MP4s to your PC and check that they play. Uninstalling clears the local project list and settings. Android may also prevent the new installation from listing older clips. Install the new APK and create a project for new recordings.
+**Windows background blur:** Download the Windows ZIP for the editor and setup scripts. If you already have a working blur installation, close the editor and copy the new EXE and both Python files beside your existing blur folder.
 
 [Release notes and checksums](https://github.com/Darkhorse31/Creator-Camera/releases/latest) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-The Android signing certificate for v0.6.0, v0.7.0 and v0.7.1 has SHA-256 fingerprint `8adb10b6540ad21704dec792b07e9bb20219b63ce2f6fbc9aff57356c5780ad8`.
+The v0.7.2 Android signing certificate has SHA-256 fingerprint `493bd4234cc8f0b4580c13084640d68cecdd53961e93af7188af2e2f7e194f30`.
 
 ## Android recording workspace
 
@@ -77,6 +77,14 @@ The PC receives a reduced-size JPEG preview up to 800 pixels wide, camera status
 - Use **Pause preview** to suspend video on Windows while retaining the connection. **Review on phone** plays the active project's latest clip on Android. **Live camera on phone** returns to capture.
 - Stop recording and wait for saving to finish. On Windows, choose **Copy active project** and pick a destination. The Windows app copies all saved clips from the project currently selected on Android. **Open folder** opens the completed folder for playback or Premiere import. Preview pauses during the transfer and resumes afterward. The original clips stay on the phone.
 - After copying a project, choose **Play on PC** to select an MP4 for the Windows video player.
+
+### Background blur on Windows
+
+Record in Clean mode. After copying the MP4, open **Background blur** in the Windows viewer. You can also open a local recording while disconnected. Scrub to a section with movement, press **Play preview**, and adjust the slider. Zero shows the original. Try 15–25% first and check your hands and hair. The editor matches nearby patches between frames, stabilizes stationary edges and reduces blur where the person's outline is uncertain. Preview is silent and scaled down. GPU speed determines playback speed.
+
+**Export MP4** writes a new H.264 file at the recording's resolution (including 4K), copies the audio and retains frame timestamps. Choose a fresh filename. Cancelling discards the partial render. Use SDR footage. The effect separates people from the background and can soften objects held in front of you. It uses one blur strength across the background.
+
+For first-time setup, extract the Windows ZIP into a writable folder, install 64-bit Python 3.12 with Tk, and run `py -3.12 setup_blur.py` in that folder. Allow 10 GB for setup and use a current NVIDIA RTX driver with CUDA 12.8 and H.264 NVENC support. Keep the resulting `blur` folder and `blur_editor.py` beside the EXE. The standalone EXE needs the same companion files from the ZIP. Setup downloads PyTorch, PyAV, Pillow, NumPy and the [Robust Video Matting MobileNetV3 model](https://github.com/PeterL1n/RobustVideoMatting) separately. Processing runs locally. When building from source, place both Python scripts next to the compiled EXE before running setup.
 
 ## Build from source
 
