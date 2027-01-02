@@ -27,14 +27,14 @@ mkdir -p "$dest/tests/android"
 cp tests/android/{studio_layout.py,check_release.sh} "$dest/tests/android/"
 if [[ "$branch" == builds/v* ]]; then
   cp tests/monitor/ConnectButtonTest.cs "$dest/tests/monitor/"
-  cp windows/{blur_editor,setup_blur}.py "$dest/"
+  cp windows/{blur_editor,first_cut,setup_blur}.py "$dest/"
 fi
 url=$(git remote get-url origin)
 (
   cd "$dest"
   zip -q "CreatorCamera-$version.zip" "$apk" LICENSE THIRD_PARTY_NOTICES.md licenses/*.txt
   if [[ -f "$exe" ]]; then
-    zip -q "CreatorMonitor-Windows-$version.zip" "$exe" blur_editor.py setup_blur.py LICENSE THIRD_PARTY_NOTICES.md licenses/*.txt
+    zip -q "CreatorMonitor-Windows-$version.zip" "$exe" blur_editor.py first_cut.py setup_blur.py LICENSE THIRD_PARTY_NOTICES.md licenses/*.txt
   fi
   sha256sum "$apk" *.zip > SHA256SUMS.txt
   if [[ -f "$exe" ]]; then sha256sum "$exe" >> SHA256SUMS.txt; fi

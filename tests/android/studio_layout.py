@@ -91,6 +91,22 @@ for screen, density, name in [("1080x2400", "420", "wide"), ("640x1280", "320", 
     assert preview_height(tree) == initial
     (out / f"{name}-projects.png").write_bytes(adb("exec-out", "screencap", "-p"))
 
+    tap("+ Create Project")
+    tree, _ = wait_for("Project name")
+    entry = next(node for node in tree.iter("node") if node.get("class") == "android.widget.EditText")
+    assert entry.get("focused") == "true"
+    buttons = {node.get("resource-id"): node for node in tree.iter("node")}
+    create = buttons["android:id/button1"]
+    assert bounds(entry)[3] <= bounds(create)[1], "Name and actions overlap"
+    (out / f"{name}-create.png").write_bytes(adb("exec-out", "screencap", "-p"))
+    tap_node(create)
+    wait_for("Enter a project name")
+    adb("shell", "input", "text", "Studio")
+    tree, _ = wait_for("Studio")
+    cancel = next(node for node in tree.iter("node") if node.get("resource-id") == "android:id/button2")
+    tap_node(cancel)
+    wait_for("Hide video projects")
+
     tap("Show project clips")
     tree, _ = wait_for("Close clips")
     assert find(tree, "Hide video projects") is None

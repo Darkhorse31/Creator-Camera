@@ -11,8 +11,8 @@ android {
         applicationId = "com.creatorcamera"
         minSdk = 30
         targetSdk = 34
-        versionCode = 14
-        versionName = "0.7.2"
+        versionCode = 15
+        versionName = "0.7.3"
         val monitorTest = providers.gradleProperty("monitorTest").isPresent
         if (monitorTest) {
             applicationIdSuffix = ".test"

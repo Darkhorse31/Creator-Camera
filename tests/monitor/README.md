@@ -1,4 +1,8 @@
-# Pairing interoperability test
+# Monitor tests
+
+Run `windows\build\blur\Scripts\python.exe -I tests\monitor\first_cut_test.py` on the NVIDIA PC with the editor installed under windows/build. A generated clip has three coloured sections with distinct tones. The test checks the selected PCM samples across the join, saved edit recovery, frame order, output timestamps and decoded AAC.
+
+## Pairing
 
 Compile ViewerTest.cs and windows/CreatorMonitor.cs together with the C# compiler, referencing System.Drawing and System.Windows.Forms and choosing ViewerTest as the entry point. Build the Android app with Gradle. Set CP to app/build/tmp/kotlin-classes/release and the resolved OkHttp, okhttp-tls, Okio JVM and Kotlin stdlib JARs on the desktop JVM classpath.
 

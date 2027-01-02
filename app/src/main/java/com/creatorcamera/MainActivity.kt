@@ -137,6 +137,9 @@ class MainActivity : ComponentActivity() {
     private var manualUntil = 0L
     private var lastSeen = 0L
     private var recordingStarted = false
+    private var takeFile = ""
+    private var takeMillis = 0L
+    private var sampledAt = 0L
 
     private val previewWatchdog = Runnable {
         if (!ready && camera != null && recording == null &&
@@ -614,19 +617,67 @@ class MainActivity : ComponentActivity() {
 
     private fun newProject() {
         if (!projectButton.isEnabled) return
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(4))
+            addView(label("Create project", 20, INK, true))
+        }
+        val caption = label("Project name", 13, MUTED)
+        body.addView(caption.apply { setPadding(0, dp(12), 0, dp(5)) })
         val name = android.widget.EditText(this).apply {
-            hint = "Project name"
+            id = View.generateViewId()
+            caption.labelFor = id
+            hint = "e.g. Studio review"
+            setTextColor(INK)
+            setHintTextColor(MUTED)
+            textSize = 16f
+            background = controlBackground(Color.BLACK, ACCENT)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            minimumHeight = dp(48)
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE or
+                android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN or
+                android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
             setSingleLine(true)
             filters = arrayOf(android.text.InputFilter.LengthFilter(48))
         }
+        body.addView(name, -1, -2)
+        val helper = label("Up to 48 characters", 12, MUTED)
+        body.addView(helper.apply { setPadding(0, dp(5), 0, 0) })
         val dialog = android.app.AlertDialog.Builder(this)
-            .setTitle("Create video project").setView(name)
+            .setView(android.widget.ScrollView(this).apply { addView(body) })
             .setNegativeButton("Cancel", null).setPositiveButton("Create", null).create()
         dialog.setOnShowListener {
-            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            dialog.window?.apply {
+                setBackgroundDrawable(tile(Color.rgb(25, 29, 35)))
+                setLayout(minOf(dp(400), resources.displayMetrics.widthPixels - dp(32)), -2)
+                setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+            }
+            val create = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+            create.setTextColor(ACCENT)
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setTextColor(MUTED)
+            name.requestFocus()
+            name.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable) {
+                    helper.text = "${s.length} / 48"
+                    helper.setTextColor(MUTED)
+                }
+            })
+            name.setOnEditorActionListener { _, action, event ->
+                val enter = event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER
+                if (action == android.view.inputmethod.EditorInfo.IME_ACTION_DONE ||
+                    (enter && event?.action == android.view.KeyEvent.ACTION_UP)) create.performClick()
+                enter || action == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            }
+            create.setOnClickListener {
                 val title = name.text.toString().trim()
                 if (title.isEmpty()) {
-                    name.error = "Enter a project name"
+                    helper.setTextColor(0xFFFFA99E.toInt())
+                    helper.text = "Enter a project name"
+                    name.requestFocus()
+                    helper.announceForAccessibility(helper.text)
                     return@setOnClickListener
                 }
                 if (!projectButton.isEnabled) return@setOnClickListener
@@ -1025,7 +1076,11 @@ class MainActivity : ComponentActivity() {
             }
             val projectName = projects.current()?.let { "${it.name} · ${scene.label} · Take $nextTake" }
                 ?: "Choose a project on Android"
-            "$state   |   $projectName   |   ${focusStatus.text}   |   $mode   |   $formatDescription   |   ${audioLabel.text}"
+            val clock = if (recordingStarted && !finishing && recording != null) {
+                val age = (SystemClock.elapsedRealtime() - sampledAt).coerceIn(0L, 500L)
+                "   |   CC_TAKE $takeFile ${takeMillis + age}"
+            } else ""
+            "$state   |   $projectName   |   ${focusStatus.text}   |   $mode   |   $formatDescription   |   ${audioLabel.text}$clock"
         }) { message ->
             if (message == "Monitor unavailable" || message == "Enable hotspot or join Wi-Fi first" || message == "Monitor cancelled") {
                 stopMonitor()
@@ -1468,7 +1523,8 @@ class MainActivity : ComponentActivity() {
             return
         }
         val project = projects.current() ?: return
-        val filename = "Scene_${scene.number}_Take_${nextTake}_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date()) + ".mp4"
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+        val filename = "Scene_${scene.number}_Take_${nextTake}_${stamp}_${project.id}.mp4"
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, filename)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -1482,6 +1538,7 @@ class MainActivity : ComponentActivity() {
             audioLabel.text = if (takeWithAudio) "Mic starting" else "Mic off"
             recordingAudio = false
             val pending = recorder.prepareRecording(this, options)
+            takeFile = filename.removeSuffix(".mp4")
             recording = (if (takeWithAudio) pending.withAudioEnabled() else pending).start(main, ::recordEvent)
             displayStatus.text = "Starting take…"
         } catch (error: Exception) {
@@ -1500,6 +1557,8 @@ class MainActivity : ComponentActivity() {
 
     private fun recordEvent(event: VideoRecordEvent) {
         if (isDestroyed) return
+        takeMillis = event.recordingStats.recordedDurationNanos / 1_000_000L
+        sampledAt = SystemClock.elapsedRealtime()
         when (event) {
             is VideoRecordEvent.Start -> {
                 recordingStarted = true

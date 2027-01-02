@@ -31,6 +31,12 @@ internal sealed class MonitorRequest
 
 internal static class MonitorProtocol
 {
+    internal static string MarkerPath(string take)
+    {
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "CreatorCamera", "FirstCut", take + ".markers");
+    }
+
     public static string PairingCode(byte[] certificate, byte[] challenge)
     {
         byte[] bytes = new byte[certificate.Length + challenge.Length];
@@ -55,7 +61,7 @@ internal static class MonitorProtocol
     public static void Receive(TcpClient client, IPAddress ip, Action<string> showCode, Action<string, byte[]> showFrame, Action secure = null,
         Func<MonitorRequest> pending = null, Func<bool> showPreview = null,
         Action<string> feedback = null, Action<string> saved = null,
-        Action<string, string[]> showClips = null)
+        Action<string, string[]> showClips = null, Action<System.Diagnostics.Stopwatch> onStatus = null)
     {
         if (!client.ConnectAsync(ip, 49531).Wait(7000)) throw new TimeoutException();
         client.NoDelay = true;
@@ -118,8 +124,10 @@ internal static class MonitorProtocol
                         }
                     }
 
+                    var elapsed = System.Diagnostics.Stopwatch.StartNew();
                     tls.WriteByte(remote && showPreview != null && !showPreview() ? (byte)3 : (byte)2);
                     var info = Text(reader);
+                    if (onStatus != null) onStatus(elapsed);
                     client.ReceiveTimeout = 15000;
                     var jpeg = ReadBlock(reader, 2 * 1024 * 1024);
                     remote = info.EndsWith(RemoteMarker, StringComparison.Ordinal);
@@ -135,7 +143,7 @@ internal static class MonitorProtocol
         return Encoding.UTF8.GetString(ReadBlock(reader, 2048));
     }
 
-    private static string SafeName(string name)
+    internal static string SafeName(string name)
     {
         var result = new StringBuilder();
         foreach (char value in name)
@@ -161,7 +169,7 @@ internal static class MonitorProtocol
         return count;
     }
 
-    private static string ReceiveProject(BinaryReader reader, string destination, Action<string> feedback, bool single)
+    internal static string ReceiveProject(BinaryReader reader, string destination, Action<string> feedback, bool single)
     {
         int count = ReadCount(reader, feedback);
         if (count == -1) return null;
@@ -180,6 +188,8 @@ internal static class MonitorProtocol
                 long remaining = IPAddress.NetworkToHostOrder(reader.ReadInt64());
                 if (remaining <= 0) throw new InvalidDataException("Invalid clip size.");
                 string path = Path.Combine(staging, index.ToString("D4") + "-" + name + ".mp4");
+                var markers = MarkerPath(name);
+                if (File.Exists(markers)) File.Copy(markers, path + ".markers");
                 var progress = System.Diagnostics.Stopwatch.StartNew();
                 long received = 0;
                 using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
@@ -229,6 +239,10 @@ internal sealed class CreatorMonitor : Form
     private volatile bool previewEnabled = true;
     private bool remoteAvailable;
     private bool transferring;
+    private string liveTake;
+    private long liveMillis;
+    private bool marking;
+    private System.Diagnostics.Stopwatch sampleAge;
     private int selectedCount;
     private string lastExport;
     private string remoteNotice;
@@ -379,7 +393,7 @@ internal sealed class CreatorMonitor : Form
     {
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         SuspendLayout();
-        Text = "Creator Camera   /   Studio Monitor   0.7.2";
+        Text = "Creator Camera   /   Studio Monitor   0.7.3";
         AutoScaleDimensions = new SizeF(96f,96f);
         AutoScaleMode = AutoScaleMode.Dpi;
         BackColor = dark;
@@ -476,7 +490,7 @@ internal sealed class CreatorMonitor : Form
         Place(top,phase,"SETUP",24,13,285,42,10,true);
         phase.ForeColor = amber;
         var blur = new Button();
-        Place(top,blur,"Background blur",top.Width-343,15,156,38,10,true);
+        Place(top,blur,"First Cut  /  Blur",top.Width-343,15,156,38,10,true);
         blur.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         blur.Click += EditBlur;
         var full = new Button();
@@ -530,10 +544,54 @@ internal sealed class CreatorMonitor : Form
         Controls.Add(controls);
         ResumeLayout(true);
         Mode(false);
+        KeyUp += (sender, e) => { if (e.KeyCode == Keys.M) marking = false; };
+        Deactivate += delegate { marking = false; };
         KeyDown += (sender, e) => {
+            if (e.KeyData == Keys.M && active != null && !address.Focused)
+            {
+                e.Handled = true;
+                if (marking) return;
+                marking = true;
+                if (liveTake == null || transferring || sampleAge.ElapsedMilliseconds > 750)
+                {
+                    SetNotice("Wait for the phone recording clock before marking.");
+                    return;
+                }
+                try {
+                    var file = MonitorProtocol.MarkerPath(liveTake);
+                    Directory.CreateDirectory(Path.GetDirectoryName(file));
+                    long end = liveMillis + sampleAge.ElapsedMilliseconds;
+                    File.AppendAllText(file, end.ToString() + Environment.NewLine);
+                    SetNotice(String.Format("Flagged   {0:0.0} – {1:0.0} s", Math.Max(0, end-5000)/1000.0, end/1000.0));
+                    noticeUntil = DateTime.UtcNow.AddSeconds(2);
+                }
+                catch (IOException error) { SetNotice(error.Message); }
+                catch (UnauthorizedAccessException error) { SetNotice(error.Message); }
+            }
             if (e.KeyCode == Keys.F11 || (fullScreen && e.KeyCode == Keys.Escape)) ToggleFullScreen();
         };
         FormClosed += delegate { Disconnect("Disconnected"); };
+    }
+
+    internal string ReadTakeClock(string info, System.Diagnostics.Stopwatch frameAge, long latency)
+    {
+        liveTake = null;
+        const string clock = "   |   CC_TAKE ";
+        int clockAt = info.LastIndexOf(clock, StringComparison.Ordinal);
+        if (clockAt >= 0 && info.StartsWith("REC "))
+        {
+            var fields = info.Substring(clockAt + clock.Length).Split(' ');
+            if (fields.Length == 2 && fields[0].StartsWith("Scene_") &&
+                fields[0] == MonitorProtocol.SafeName(fields[0]) && Int64.TryParse(fields[1], out liveMillis)
+                && liveMillis >= 0 && liveMillis < Int32.MaxValue)
+            {
+                liveTake = fields[0];
+                liveMillis += latency;
+                sampleAge = frameAge;
+                info = info.Substring(0, clockAt) + "   |   M · Flag last 5s";
+            }
+        }
+        return info;
     }
 
     private void EditBlur(object sender, EventArgs e)
@@ -541,15 +599,16 @@ internal sealed class CreatorMonitor : Form
         var root = Application.StartupPath;
         var python = Path.Combine(root, @"blur\Scripts\pythonw.exe");
         var editor = Path.Combine(root, "blur_editor.py");
-        if (!File.Exists(editor) || !File.Exists(python) || !File.Exists(Path.Combine(root, @"blur\portrait.pt")))
+        if (!File.Exists(editor) || !File.Exists(Path.Combine(root, "first_cut.py")) ||
+            !File.Exists(python) || !File.Exists(Path.Combine(root, @"blur\portrait.pt")))
         {
             MessageBox.Show(this, "Extract the Windows ZIP and run setup_blur.py once with Python 3.12. " +
-                "Background blur requires an NVIDIA RTX GPU and about 10 GB of free space.", "Background blur");
+                "First Cut requires an NVIDIA RTX GPU and about 10 GB of free space.", "First Cut");
             return;
         }
         using (var picker = new OpenFileDialog())
         {
-            picker.Title = "Choose a recording for background blur";
+            picker.Title = "First Cut  /  Open a recording";
             picker.Filter = "MP4 video (*.mp4)|*.mp4";
             picker.InitialDirectory = lastExport;
             picker.RestoreDirectory = true;
@@ -597,6 +656,7 @@ internal sealed class CreatorMonitor : Form
 
     private void Disconnect(string message)
     {
+        liveTake = null;
         var client = active;
         lock (requestLock)
         {
@@ -733,6 +793,8 @@ internal sealed class CreatorMonitor : Form
         int stage = 0;
         try
         {
+            System.Diagnostics.Stopwatch frameAge = null;
+            long latency = 0;
             MonitorProtocol.Receive(client, ip,
                 code => Invoke((Action)delegate {
                     if (active != client) return;
@@ -743,6 +805,7 @@ internal sealed class CreatorMonitor : Form
                 (info, jpeg) => Invoke((Action)delegate {
                     if (active != client) return;
                     stage = 3;
+                    liveTake = null;
                     remoteAvailable = info.EndsWith(MonitorProtocol.RemoteMarker, StringComparison.Ordinal);
                     if (remoteAvailable)
                     {
@@ -760,6 +823,7 @@ internal sealed class CreatorMonitor : Form
                         const string clipsMarker = "   |   CC_CLIPS_1";
                         bool canList = info.EndsWith(clipsMarker, StringComparison.Ordinal);
                         if (canList) info = info.Substring(0, info.Length - clipsMarker.Length);
+                        info = ReadTakeClock(info, frameAge, latency);
                         copyClip.Visible = canList;
                         phonePreview.Width = canList ? 115 : 238;
                         if (transferring) transferring = false;
@@ -819,7 +883,11 @@ internal sealed class CreatorMonitor : Form
                     transferring = false;
                     noticeUntil = DateTime.MinValue;
                     ChooseClip(project, names);
-                }));
+                }), elapsed => {
+                    // Approximate one-way latency, then include JPEG download and UI queue time.
+                    latency = elapsed.ElapsedMilliseconds / 2;
+                    frameAge = System.Diagnostics.Stopwatch.StartNew();
+                });
         }
         catch (Exception exception)
         {
@@ -839,7 +907,7 @@ internal sealed class CreatorMonitor : Form
                     Disconnect(help[stage]);
                     Screen("CONNECTION   /   E0" + (stage+1), titles[stage], help[stage]);
                     phase.ForeColor = Color.Salmon;
-                    diagnostic = "Monitor 0.7.2 | " + titles[stage] + " | " + ip + ":49531 | " + cause.GetType().Name + " | " + cause.Message;
+                    diagnostic = "Monitor 0.7.3 | " + titles[stage] + " | " + ip + ":49531 | " + cause.GetType().Name + " | " + cause.Message;
                     copy.Text = "Copy connection details";
                     copy.Visible = true;
                     status.Text = failedTransfer ? "Project copy interrupted. Reconnect and retry." :

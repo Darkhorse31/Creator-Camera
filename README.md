@@ -23,12 +23,12 @@ Set your phone on a tripod, frame the shot on your PC and start recording from y
 
 | Platform | Direct download | With licenses and notices |
 | --- | --- | --- |
-| Android 11+ | [Creator Camera APK](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.2/CreatorCamera-v0.7.2.apk) | [Android ZIP](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.2/CreatorCamera-v0.7.2.zip) |
-| Windows 10 or 11 | [Creator Monitor EXE](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.2/CreatorMonitor-v0.7.2.exe) | [Windows ZIP](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.2/CreatorMonitor-Windows-v0.7.2.zip) |
+| Android 11+ | [Creator Camera APK](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.3/CreatorCamera-v0.7.3.apk) | [Android ZIP](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.3/CreatorCamera-v0.7.3.zip) |
+| Windows 10 or 11 | [Creator Monitor EXE](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.3/CreatorMonitor-v0.7.3.exe) | [Windows ZIP](https://github.com/Darkhorse31/Creator-Camera/releases/download/v0.7.3/CreatorMonitor-Windows-v0.7.3.zip) |
 
-**Android upgrade from v0.7.1 or earlier:** v0.7.2 uses a new signing certificate. Before uninstalling, copy every project to your PC, including any takes in Creator Camera Test. Check the file counts and play the copies. Uninstalling removes the project list and settings. Android may prevent the new installation from listing older takes. Uninstall the old regular app, install the v0.7.2 APK and create a new project. Creator Camera Test is a separate installation. You can keep it alongside the stable app.
+**Android upgrade from v0.7.1 or earlier:** v0.7.2 uses a new signing certificate. Before uninstalling, copy every project to your PC, including any takes in Creator Camera Test. Check the file counts and play the copies. Uninstalling removes the project list and settings. Android may prevent the new installation from listing older takes. Uninstall the old regular app, install the latest APK and create a new project. Creator Camera Test is a separate installation. You can keep it alongside the stable app.
 
-**Windows background blur:** Download the Windows ZIP for the editor and setup scripts. If you already have a working blur installation, close the editor and copy the new EXE and both Python files beside your existing blur folder.
+**Windows background blur:** Download the Windows ZIP for the editor and setup scripts. If you already have a working blur installation, close the editor and copy the new EXE and all three Python files beside your existing blur folder.
 
 [Release notes and checksums](https://github.com/Darkhorse31/Creator-Camera/releases/latest) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
@@ -78,13 +78,44 @@ The PC receives a reduced-size JPEG preview up to 800 pixels wide, camera status
 - Stop recording and wait for saving to finish. On Windows, choose **Copy active project** and pick a destination. The Windows app copies all saved clips from the project currently selected on Android. **Open folder** opens the completed folder for playback or Premiere import. Preview pauses during the transfer and resumes afterward. The original clips stay on the phone.
 - After copying a project, choose **Play on PC** to select an MP4 for the Windows video player.
 
+### First Cut flags on Windows
+
+Pair the updated phone and viewer. During recording, press **M** in the Windows viewer to flag the preceding five seconds. The phone reports the take filename and recording time. The viewer estimates elapsed time between updates, so the live position is approximate. Wait for the recording clock after countdown. The viewer rejects stale clock readings and ignores key repeat.
+
+Use **Copy a clip** or copy a project to bring the flags along. Live flags are stored under `%LOCALAPPDATA%\CreatorCamera\FirstCut`. In **First Cut / Blur**, press **M** to flag the preceding five seconds of a saved recording. Choose a flag to set both trim handles. Keep `.mp4.markers` and `.mp4.firstcut.json` beside the recording when moving it.
+
+### Trimming and preview
+
+- Scrub the source timeline or click the waveform. Use the left and right arrow keys to step through individual frames. Click **In** on the first frame of the selection and **Out** on the last included frame. Drag the amber handles or use their **−** and **+** buttons to adjust each edge by one frame.
+- **Cut** removes the selection. **Keep** selects highlights. With any Keep selections, only those highlights appear in the output. Cuts inside them take priority. Green shows the retained video. Select a saved range from the lower menu, adjust the edges and click **Cut** or **Keep** to update it. **Remove** deletes the selected edit. **Undo** reverses edits made during this session.
+- **Play preview** follows the retained video with sound through the default Windows output. **Play join** prepares up to two seconds on either side of the nearest splice and plays them together. The clock shows source time and **Output** shows the edited length. Seeking lets you inspect removed frames.
+- The editor saves applied edits next to the MP4. **Export MP4** writes the retained frames to a new file and encodes their joined audio as stereo AAC. With no edits, the editor copies the original audio tracks.
+
+### Shorten pauses
+
+First Cut automatically shortens interior pauses longer than 1.5 seconds to about 0.5 seconds on clips without saved edits. It leaves about a quarter second on each side, rounded to video frames. On an existing edit, click **Shorten pauses** to add eligible cuts inside retained footage.
+
+Choose a **Pause** in the edits menu. Compare **Uncut pause** with **Play join**. Drag either handle or use **−** and **+** to change the remaining time, then listen again. **Apply** saves the change. **Restore** brings back just that pause. **Shorten pauses** can reapply restored pauses.
+
+Detection checks both channels for quiet audio below −50 dBFS in 10 ms intervals. Review soft words and breaths before exporting. Steady background noise can hide pauses.
+
+### Fix voice on Windows
+
+Click **Fix voice** to reduce steady background noise and even out quiet and loud speech. First Cut analyzes audio locally once per open clip. Strength starts at 65%. Drag the slider while playing to adjust the effect. **Hear original** and **Hear fixed** switch the preview at the current position. First Cut matches the average level of active audio so you can judge the cleanup at comparable volume.
+
+**Export MP4** uses the selected strength even while you preview the original. Click **Turn fix off** to export with the original sound. Voice settings last for the current session. The recording stays intact.
+
 ### Background blur on Windows
 
-Record in Clean mode. After copying the MP4, open **Background blur** in the Windows viewer. You can also open a local recording while disconnected. Scrub to a section with movement, press **Play preview**, and adjust the slider. Zero shows the original. Try 15–25% first and check your hands and hair. The editor matches nearby patches between frames, stabilizes stationary edges and reduces blur where the person's outline is uncertain. Preview is silent and scaled down. GPU speed determines playback speed.
+Open a copied MP4 in **First Cut / Blur**. Try 15–25% on a section with movement and check hands and hair. Zero shows the original. The editor stabilizes stationary edges and reduces blur where the outline is uncertain. The preview is scaled down and can skip frames to keep pace with sound.
 
-**Export MP4** writes a new H.264 file at the recording's resolution (including 4K), copies the audio and retains frame timestamps. Choose a fresh filename. Cancelling discards the partial render. Use SDR footage. The effect separates people from the background and can soften objects held in front of you. It uses one blur strength across the background.
+### Export an edited MP4
 
-For first-time setup, extract the Windows ZIP into a writable folder, install 64-bit Python 3.12 with Tk, and run `py -3.12 setup_blur.py` in that folder. Allow 10 GB for setup and use a current NVIDIA RTX driver with CUDA 12.8 and H.264 NVENC support. Keep the resulting `blur` folder and `blur_editor.py` beside the EXE. The standalone EXE needs the same companion files from the ZIP. Setup downloads PyTorch, PyAV, Pillow, NumPy and the [Robust Video Matting MobileNetV3 model](https://github.com/PeterL1n/RobustVideoMatting) separately. Processing runs locally. When building from source, place both Python scripts next to the compiled EXE before running setup.
+Apply any pending trim changes and use **Play join** to review each splice. The output includes the retained sections shown in green. Check any automatic pause cuts before exporting. Set the blur slider and Fix voice strength, then choose **Source size** or **4K UHD** at the top of First Cut. UHD fits the image inside 3840 × 2160 (2160 × 3840 for vertical clips), padding the edges when needed. Scaling a smaller recording to 4K preserves the available detail.
+
+Click **Export MP4**, check the duration, number of retained sections and effects, then choose a fresh filename. The editor resets the portrait mask at every join and trims audio and video at the same source timestamps. Edited audio uses stereo AAC. Export uses H.264 on NVIDIA hardware and supports SDR footage. **Cancel export** discards the partial render.
+
+For first-time setup, extract the Windows ZIP into a writable folder, install 64-bit Python 3.12 with Tk and run `py -3.12 setup_blur.py` there. Allow 10 GB for setup and use a current NVIDIA RTX driver with CUDA 12.8 and H.264 NVENC support. Keep the `blur` folder and all three Python scripts beside the EXE. Setup downloads the GPU libraries, PyAV, NumPy, Pillow, sounddevice and the portrait model separately. Processing runs locally. Existing blur users can add preview sound with `.\blur\Scripts\python.exe -m pip install sounddevice==0.5.2` in the extracted folder.
 
 ## Build from source
 

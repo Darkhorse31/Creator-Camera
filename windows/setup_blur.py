@@ -22,7 +22,7 @@ def install():
     python = runtime / "Scripts" / "python.exe"
     pip = [python, "-m", "pip", "install", "--no-cache-dir"]
     subprocess.run([*pip, "torch==2.7.1+cu128", "--index-url", "https://download.pytorch.org/whl/cu128"], check=True)
-    subprocess.run([*pip, "av==16.1.0", "numpy==2.2.6", "pillow==12.1.1"], check=True)
+    subprocess.run([*pip, "av==16.1.0", "numpy==2.2.6", "pillow==12.1.1", "sounddevice==0.5.2"], check=True)
     temp = model.with_suffix(".download")
     urllib.request.urlretrieve(url, temp)
     if hashlib.sha256(temp.read_bytes()).hexdigest() != digest:
