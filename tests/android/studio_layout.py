@@ -95,6 +95,12 @@ for screen, density, name in [("1080x2400", "420", "wide"), ("640x1280", "320", 
     tree, _ = wait_for("Project name")
     entry = next(node for node in tree.iter("node") if node.get("class") == "android.widget.EditText")
     assert entry.get("focused") == "true"
+    # The keyboard resizes the dialog after focus. Close it before measuring
+    # the buttons so the tap cannot land on a key and hide the validation text.
+    if b"mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+        adb("shell", "input", "keyevent", "BACK")
+    tree, _ = wait_for("Up to 48 characters")
+    entry = next(node for node in tree.iter("node") if node.get("class") == "android.widget.EditText")
     buttons = {node.get("resource-id"): node for node in tree.iter("node")}
     create = buttons["android:id/button1"]
     assert bounds(entry)[3] <= bounds(create)[1], "Name and actions overlap"
